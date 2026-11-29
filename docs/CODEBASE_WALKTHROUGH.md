@@ -169,13 +169,15 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File and lines | Purpose |
 |---|---|
-| `package.json` 1–8 | Declares `better-sqlite3`, `ejs`, `express`, and `express-session` runtime dependencies |
+| `package.json` 1–12 | Defines `npm run dev`, `npm run init-db`, and the runtime dependencies |
 | `package-lock.json` 1–993 | Pins the resolved npm dependency tree for repeatable installation; no functions |
 | `.gitignore` 1–2 | Excludes installed `node_modules/` contents from source changes |
 
 #### Purpose & Data Flow
 
 - `package.json` is the direct dependency manifest used by npm; `package-lock.json` records exact transitive resolutions.
+- `npm run dev` starts `app.js`, which listens on `PORT` or defaults to port `3000`.
+- `npm run init-db` runs `db/init.js` to create the schema and seed repeat-safe sample records in `db/archive.db`.
 - `node_modules/` is generated from those manifests and is not source-controlled.
 
 #### Governance/Guardrail Verification
@@ -196,12 +198,13 @@ This file defines constants only; it has no functions, request inputs, database 
 | 50–108 | Global document and Bulma component defaults, links, input surfaces, and focus treatment |
 | 110–167 | Fluid academic heading scale, Inter UI controls, and JetBrains Mono code/math styling |
 | 169–198 | `.empire-header` and sub-elements — symmetrical seal/title/institution layout |
-| 201–219 | `.empire-double-rule`, `.empire-card`, and card-heading framing |
-| 221–273 | `.badge-academic`, `.badge-olympiad`, and qualified/pending/revision status banners |
-| 275–306 | `.crest-panel-member`, prominent `.ladder-maker`, and subdued `.ladder-proofreader` |
-| 308–335 | Centered `.docs-paper-sheet`, editor toolbars, and filter-pill layout |
-| 337–391 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
-| 393–440 | `@media print` — print palette and removal of navigation, controls, sidebars, and sheet chrome |
+| 201–225 | `.empire-navbar` — theme-aware Bulma navbar surfaces, links, hover, and burger bars |
+| 228–245 | `.empire-double-rule`, `.empire-card`, and card-heading framing |
+| 247–299 | `.badge-academic`, `.badge-olympiad`, and qualified/pending/revision status banners |
+| 301–332 | `.crest-panel-member`, prominent `.ladder-maker`, and subdued `.ladder-proofreader` |
+| 334–361 | Centered `.docs-paper-sheet`, editor toolbars, and filter-pill layout |
+| 363–417 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
+| 419–466 | `@media print` — print palette and removal of navigation, controls, sidebars, and sheet chrome |
 
 #### Purpose & Data Flow
 
@@ -221,3 +224,80 @@ This file defines constants only; it has no functions, request inputs, database 
 - Focus-visible outlines use a theme-aware color for keyboard navigation.
 - Fonts are declared as families and require the EJS head to load the corresponding web-font resources; system fallbacks remain available.
 - The stylesheet includes balanced rule blocks and the requested dark-theme, mobile, and print selectors.
+
+## Prompt 2.2 — Master Mobile-Ready EJS Partials
+
+### `views/partials/head.ejs`
+
+#### Line Range & Signature
+
+| Lines | Template block |
+|---|---|
+| 1–5 | Shared document metadata, required viewport, theme color, and escaped page/archive title |
+| 7–21 | Immediate theme bootstrap — reads `localStorage` and sets `data-theme` before stylesheet paint |
+| 23–26 | Google Fonts preconnects and Merriweather/Inter/JetBrains Mono stylesheet |
+| 28–30 | Bulma base CSS followed by `/css/empire-theme.css` overrides |
+| 32–50 | KaTeX CSS, deferred runtime/auto-render scripts, and inline/display delimiter configuration |
+
+#### Purpose & Data Flow
+
+- EJS locals supply `archiveName` for the default page title. `pageTitle` may override it when a view sets one.
+- The early theme script accepts only `light` or `dark`; unavailable local storage is logged and falls back to light mode.
+- Bulma loads before the custom theme, preserving the intended framework/override order.
+- KaTeX auto-render runs after document parsing for `$$...$$` display math and `$...$` inline math; a missing renderer is reported in the browser console.
+
+#### Governance/Guardrail Verification
+
+- The partial contains no request validation or database operations.
+- Dynamic page title content uses escaped EJS output.
+- Only the requested style/script resources are referenced; no frontend framework or schema library is added.
+
+### `views/partials/navbar.ejs`
+
+#### Line Range & Signature
+
+| Lines | Template block |
+|---|---|
+| 1–15 | Bulma navbar brand, `[INSTITUTION_SEAL_SVG]` geometric placeholder, and `[ARCHIVE_NAME]` |
+| 17–29 | Mobile `.navbar-burger`, required ARIA attributes, keyboard focus, and its three bars |
+| 31–44 | Archive, academic, Olympiad, forum, upload, and conditional panel links |
+| 46–72 | Theme toggle and session-dependent scholar/sign-in/register/sign-out controls |
+| 75–99 | Vanilla JS burger listener — toggles Bulma active classes and `aria-expanded` |
+
+#### Purpose & Data Flow
+
+- `archiveName` and `currentUser` come from the global `res.locals` middleware in `app.js`.
+- The panel docket appears only when `currentUser.role === 'panel_member'`; profile and sign-out controls appear only for a signed-in user.
+- The burger listener resolves `data-target="mainNavbar"`, toggles the menu and button `.is-active` classes, and synchronizes its accessible expanded state.
+- The burger also supports Enter and Space keyboard activation, matching its button role.
+- The inline SVG is generic column/laurel geometry titled with `[INSTITUTION_SEAL_SVG]`; it is a replaceable visual placeholder, not an institution-specific seal.
+
+#### Governance/Guardrail Verification
+
+- EJS escapes archive/user text in HTML output; the username is URL-encoded for the profile path.
+- Panel visibility is a presentation condition only; `/panel` authorization remains a server-side route/controller responsibility.
+- The client listener changes DOM state only and does not grant authorization or mutate server data.
+
+### `views/partials/footer.ejs`
+
+#### Line Range & Signature
+
+| Lines | Template block |
+|---|---|
+| 1–9 | Responsive Bulma footer columns and `[INSTITUTION_NAME]` identity |
+| 11–21 | Maker-category point weights, verified-proofreader points, and qualification award gate |
+| 23–29 | Panel qualification and revision-suspension explanation |
+| 31–36 | Archive/institution closing line and deferred `/js/app-client.js` import |
+
+#### Purpose & Data Flow
+
+- `institutionName` and `archiveName` are rendered from global EJS locals.
+- The legend communicates 15/25/10 potential maker points, 2 verified-proofreader points, the panel rubric/peer consensus gate, and revision effects.
+- Bulma columns stack the institutional, points, and qualification sections on mobile screens.
+- `app-client.js` is loaded deferred so shared theme and DOM bindings execute after parsing.
+
+#### Governance/Guardrail Verification
+
+- The footer describes points as qualification-dependent and distinguishes maker points from proofreader points.
+- It does not award points or decide qualification; those actions remain server-side governance responsibilities.
+- No identifying user data or client-side authorization is exposed through this partial.

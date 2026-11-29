@@ -198,6 +198,32 @@ pre,
   text-transform: uppercase;
 }
 
+/* Empire navigation inherits the theme palette and keeps Bulma's mobile menu legible. */
+.empire-navbar {
+  border-bottom: 3px double var(--border-strong);
+  background: var(--surface);
+}
+
+.empire-navbar .navbar-menu,
+.empire-navbar .navbar-dropdown {
+  background: var(--surface);
+}
+
+.empire-navbar .navbar-item,
+.empire-navbar .navbar-link {
+  color: var(--ink);
+}
+
+.empire-navbar .navbar-item:hover,
+.empire-navbar .navbar-link:hover {
+  background: var(--surface-raised);
+  color: var(--accent-contrast);
+}
+
+.empire-navbar .navbar-burger span {
+  background-color: var(--ink);
+}
+
 /* Double rules and restrained card framing provide the classical journal structure. */
 .empire-double-rule {
   border-block: 3px double var(--border-strong);

@@ -1,0 +1,99 @@
+<%# Shared navbar: the inline seal is a replaceable geometric column/laurel placeholder. %>
+<nav class="navbar empire-navbar" role="navigation" aria-label="main navigation">
+  <div class="navbar-brand">
+    <a class="navbar-item" href="/" aria-label="<%= archiveName %> home">
+      <svg class="empire-header__seal" viewBox="0 0 64 64" role="img" aria-labelledby="institutionSealTitle">
+        <title id="institutionSealTitle">[INSTITUTION_SEAL_SVG]</title>
+        <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+          <path d="M32 13v37M25 19h14M27 21v27M37 21v27M23 50h18M20 55h24M25 15h14"/>
+          <path d="M20 51C12 46 9 37 10 27M44 51c8-5 11-14 10-24"/>
+          <path d="M13 38c4-1 7-4 8-8M11 31c4-1 7-4 8-8M15 44c4-1 7-3 9-6"/>
+          <path d="M51 38c-4-1-7-4-8-8M53 31c-4-1-7-4-8-8M49 44c-4-1-7-3-9-6"/>
+        </g>
+      </svg>
+      <span class="empire-header__title"><%= archiveName %></span>
+    </a>
+
+    <%# Bulma toggler controls the menu below; spans are its three visible bars. %>
+    <a role="button"
+       class="navbar-burger"
+       aria-label="menu"
+       aria-expanded="false"
+       aria-controls="mainNavbar"
+       tabindex="0"
+       data-target="mainNavbar">
+      <span aria-hidden="true"></span>
+      <span aria-hidden="true"></span>
+      <span aria-hidden="true"></span>
+    </a>
+  </div>
+
+  <%# Primary links stay available in the collapsible menu on narrow screens. %>
+  <div id="mainNavbar" class="navbar-menu">
+    <div class="navbar-start">
+      <a class="navbar-item" href="/">Archive</a>
+      <a class="navbar-item" href="/papers?track=academic">Academic (G7–10)</a>
+      <a class="navbar-item" href="/papers?track=olympiad">Olympiads</a>
+      <a class="navbar-item" href="/forum">Problem Forum</a>
+      <a class="navbar-item" href="/compose">Upload Reviewer</a>
+
+      <%# Only committee members receive access to the panel docket link. %>
+      <% if (currentUser && currentUser.role === 'panel_member') { %>
+        <a class="navbar-item" href="/panel">Panel Docket</a>
+      <% } %>
+    </div>
+
+    <%# Theme control is wired by app-client.js; links reflect the current session. %>
+    <div class="navbar-end">
+      <div class="navbar-item">
+        <button id="theme-toggle"
+                class="button is-light"
+                type="button"
+                aria-label="Toggle light and dark mode"
+                aria-pressed="false">
+          Toggle theme
+        </button>
+      </div>
+
+      <% if (currentUser) { %>
+        <a class="navbar-item" href="/scholar/<%= encodeURIComponent(currentUser.username) %>">
+          <%= currentUser.display_name || currentUser.username %>
+        </a>
+        <div class="navbar-item">
+          <form action="/auth/logout" method="post">
+            <button class="button is-text" type="submit">Sign out</button>
+          </form>
+        </div>
+      <% } else { %>
+        <a class="navbar-item" href="/auth/login">Sign in</a>
+        <a class="navbar-item" href="/auth/register">Register</a>
+      <% } %>
+    </div>
+  </div>
+</nav>
+
+<%# Toggle both Bulma active states and the accessible expanded state on each burger tap. %>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.navbar-burger').forEach(function (burger) {
+      burger.addEventListener('click', function () {
+        var target = document.getElementById(burger.dataset.target);
+        if (!target) {
+          console.error('Navbar menu target was not found:', burger.dataset.target);
+          return;
+        }
+
+        var isActive = burger.classList.toggle('is-active');
+        target.classList.toggle('is-active', isActive);
+        burger.setAttribute('aria-expanded', String(isActive));
+      });
+
+      burger.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          burger.click();
+        }
+      });
+    });
+  });
+</script>

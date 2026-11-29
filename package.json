@@ -1,4 +1,8 @@
 {
+  "scripts": {
+    "dev": "node app.js",
+    "init-db": "node db/init.js"
+  },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
     "ejs": "^7.0.2",

@@ -1,0 +1,50 @@
+<%# Shared document head: load the framework first, then the archive theme overrides. %>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAF8F5">
+<title><%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : archiveName %></title>
+
+<%# Apply the saved theme before stylesheets paint to reduce light/dark theme flashing. %>
+<script>
+  (function () {
+    var theme = 'light';
+    try {
+      var savedTheme = window.localStorage.getItem('theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        theme = savedTheme;
+      }
+    } catch (error) {
+      console.warn('Theme preference could not be read; using light mode.', error);
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+  }());
+</script>
+
+<%# Google Fonts provide the requested academic display, interface, and math/code families. %>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Merriweather:wght@400;700&amp;display=swap">
+
+<%# Bulma is the base component framework; the Empire stylesheet must load after it. %>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@1.0.4/css/bulma.min.css">
+<link rel="stylesheet" href="/css/empire-theme.css">
+
+<%# KaTeX styles and deferred scripts render inline and display math after parsing. %>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    if (typeof window.renderMathInElement === 'function') {
+      window.renderMathInElement(document.body, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '$', right: '$', display: false }
+        ],
+        throwOnError: false
+      });
+    } else {
+      console.error('KaTeX auto-render did not load; math remains unrendered.');
+    }
+  });
+</script>

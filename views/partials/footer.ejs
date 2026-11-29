@@ -1,0 +1,36 @@
+<%# Shared footer explains contribution points and panel qualification requirements. %>
+<footer class="footer empire-footer">
+  <div class="container">
+    <%# Bulma columns collapse naturally at mobile widths while retaining clear sections. %>
+    <div class="columns is-multiline">
+      <section class="column is-12-mobile is-5-tablet" aria-labelledby="institution-footer-title">
+        <h2 id="institution-footer-title" class="title is-5"><%= institutionName %></h2>
+        <p>Open academic reviewers and collaborative problem-solving for scholars.</p>
+      </section>
+
+      <%# Maker points accrue only after panel qualification, never on upload alone. %>
+      <section class="column is-12-mobile is-4-tablet" aria-labelledby="points-footer-title">
+        <h2 id="points-footer-title" class="title is-6">Contribution points</h2>
+        <ul>
+          <li>Self-written material: 15 maker points</li>
+          <li>Self-written exam set: 25 maker points</li>
+          <li>Solution key: 10 maker points</li>
+          <li>Verified helpful peer review: 2 proofreader points</li>
+        </ul>
+        <p>Maker points are awarded only after panel qualification.</p>
+      </section>
+
+      <%# Qualification requires committee rigor and positive community consensus. %>
+      <section class="column is-12-mobile is-3-tablet" aria-labelledby="qualification-footer-title">
+        <h2 id="qualification-footer-title" class="title is-6">Qualification</h2>
+        <p>Panel rubric average of at least 4.0/5.0 and net-positive peer reviews are required.</p>
+        <p>Revision requests suspend qualification and maker points until a revised version is submitted.</p>
+      </section>
+    </div>
+
+    <p class="has-text-centered"><%= institutionName %> · <%= archiveName %></p>
+  </div>
+</footer>
+
+<%# Shared client behavior includes theme persistence and other page-level bindings. %>
+<script src="/js/app-client.js" defer></script>
