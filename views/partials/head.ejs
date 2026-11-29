@@ -35,6 +35,11 @@
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
 <script>
   document.addEventListener('DOMContentLoaded', function () {
+    if (document.documentElement.dataset.mathRenderAttempted === 'true') {
+      return;
+    }
+    document.documentElement.dataset.mathRenderAttempted = 'true';
+
     if (typeof window.renderMathInElement === 'function') {
       window.renderMathInElement(document.body, {
         delimiters: [

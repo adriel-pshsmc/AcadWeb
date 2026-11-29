@@ -237,7 +237,7 @@ This file defines constants only; it has no functions, request inputs, database 
 | 7–21 | Immediate theme bootstrap — reads `localStorage` and sets `data-theme` before stylesheet paint |
 | 23–26 | Google Fonts preconnects and Merriweather/Inter/JetBrains Mono stylesheet |
 | 28–30 | Bulma base CSS followed by `/css/empire-theme.css` overrides |
-| 32–50 | KaTeX CSS, deferred runtime/auto-render scripts, and inline/display delimiter configuration |
+| 32–55 | KaTeX CSS, deferred runtime/auto-render scripts, delimiter configuration, and shared render guard |
 
 #### Purpose & Data Flow
 
@@ -245,6 +245,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - The early theme script accepts only `light` or `dark`; unavailable local storage is logged and falls back to light mode.
 - Bulma loads before the custom theme, preserving the intended framework/override order.
 - KaTeX auto-render runs after document parsing for `$$...$$` display math and `$...$` inline math; a missing renderer is reported in the browser console.
+- `data-math-render-attempted` prevents the head initializer and `app-client.js` from rendering the same page twice.
 
 #### Governance/Guardrail Verification
 
@@ -301,3 +302,40 @@ This file defines constants only; it has no functions, request inputs, database 
 - The footer describes points as qualification-dependent and distinguishes maker points from proofreader points.
 - It does not award points or decide qualification; those actions remain server-side governance responsibilities.
 - No identifying user data or client-side authorization is exposed through this partial.
+
+## Prompt 3.1 — Shared Vanilla JavaScript
+
+### `public/js/app-client.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–4 | Strict-mode IIFE — scopes shared client behavior |
+| 6–26 | `setTheme(theme, persist)` — applies theme, updates toggle state, and optionally saves preference |
+| 29–42 | `initializeThemeToggle()` — binds `#theme-toggle` when present |
+| 45–52 | `getTabPanelId(tab)` — resolves a tab target id from `data-tab-target` |
+| 55–90 | `activateTab(activeTab, tabGroup)` — shows the matching `.tab-panel` and synchronizes ARIA state |
+| 93–143 | `initializeTabs()` — groups tabs, binds click/keyboard navigation, and applies initial selection |
+| 146–165 | `renderPageMath()` — runs KaTeX auto-render once using the shared document guard |
+| 168–181 | `getCitationText(button)` — reads citation text from the configured target element |
+| 184–202 | `getCopyFeedback(button)` — reuses or creates a polite live status element |
+| 205–233 | `copyCitation(button)` — copies a citation and reports success or failure |
+| 236–243 | `initializeCitationCopy()` — binds `[data-copy-citation]` controls |
+| 246–251 | `initializeAppClient()` — initializes theme, tabs, citations, and math |
+| 253–258 | DOM-ready gate — runs immediately after parsing or waits once for `DOMContentLoaded` |
+
+#### Purpose & Data Flow
+
+- The deferred `/js/app-client.js` import from `footer.ejs` initializes shared browser behavior after page markup exists.
+- Theme clicks switch `document.documentElement[data-theme]`, update `aria-pressed` and the button label, and persist the selected `light`/`dark` value in `localStorage`.
+- Paper-detail tabs use `data-tab-target` values matching `.tab-panel` ids (with or without a leading `#`). They expose tab/panel ARIA relationships, hide inactive panels, and support arrow, Home, and End keyboard navigation. This generic mechanism supports Manuscript & Media, Community Peer Reviews, Panel Rubric & Evaluation, and Citations & Downloads.
+- Citation controls use `data-copy-citation` for the label and `data-citation-target` for the citation element id. Copy feedback is placed in a `role="status"`/`aria-live="polite"` element.
+- Math rendering uses the same inline `$...$` and display `$$...$$` delimiters as `head.ejs`; the document-level guard avoids duplicate initial rendering.
+
+#### Governance/Guardrail Verification
+
+- This file performs DOM updates only; it does not access SQLite, award points, change review status, or grant authorization.
+- Citation content and feedback use `textContent`, avoiding HTML interpretation of citation text.
+- Missing tab targets, unavailable clipboard access, failed clipboard writes, unavailable theme storage, and unavailable KaTeX are reported explicitly.
+- Browser verification exercised theme toggling/persistence, panel visibility and ARIA selection, BibTeX copy feedback, and one-time math-render invocation.
