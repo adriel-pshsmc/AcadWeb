@@ -149,9 +149,10 @@
           </div>
         </section>
 
-        <%# File fields use stable names for the future Multer upload middleware. %>
+        <%# Multer maps these stable names to separate document, media, and thumbnail destinations. %>
         <section class="compose-upload empire-card" data-print-hide aria-labelledby="upload-files-title">
           <h2 id="upload-files-title" class="empire-card__heading">Files and attribution</h2>
+          <p class="help">Each uploaded file must be 250 MB or smaller.</p>
           <div class="columns is-multiline">
             <div class="column is-12-mobile is-4-tablet">
               <label class="label" for="document-file">Document</label>

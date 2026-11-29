@@ -104,10 +104,11 @@ This file defines constants only; it has no functions, request inputs, database 
 | 50–58 | `finishValidation(req, res, next, errors)` — returns 400 errors or continues |
 | 61–108 | `validatePaperDeposit(req, res, next)` — validates title, track, discipline, category, abstract, and anonymity |
 | 111–142 | `validatePeerReview(req, res, next)` — validates verdict, accuracy/clarity scores, feedback, and anonymity |
-| 146–185 | `validatePanelEvaluation(req, res, next)` — validates rubric scores, decision, and revision remarks |
-| 189–216 | `getCommentTargets(req, body)` — resolves comment targets from form fields and route params |
-| 220–271 | `validateThreadOrComment(req, res, next)` — validates thread content/discipline or a single comment target |
-| 274–279 | `module.exports` — exposes the four route middleware functions |
+| 145–161 | `validatePaperRevision(req, res, next)` — validates revised manuscript text |
+| 165–204 | `validatePanelEvaluation(req, res, next)` — validates rubric scores, decision, and revision remarks |
+| 208–235 | `getCommentTargets(req, body)` — resolves comment targets from form fields and route params |
+| 239–290 | `validateThreadOrComment(req, res, next)` — validates thread content/discipline or a single comment target |
+| 293–299 | `module.exports` — exposes the route middleware functions |
 
 #### Purpose & Data Flow
 
@@ -115,6 +116,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Multipart deposit routes must run Multer before `validatePaperDeposit`; the global parsers intentionally handle only URL-encoded and JSON bodies.
 - Paper validation restricts academic disciplines to `ACADEMIC_SUBJECTS`, Olympiad disciplines to configured Olympiad codes, and categories to keys in `MATERIAL_CATEGORIES`.
 - Peer-review and panel scores accept integer values from 1 through 5. Verdicts and decisions are restricted to the domain's supported values.
+- Revision validation accepts an optional text body (up to 1,000,000 characters); the paper controller additionally requires revised text or a replacement document/media file.
 - Thread validation uses the canonical academic and Olympiad taxonomies. Comment requests must resolve to exactly one positive integer paper or thread ID; the controller verifies that target exists.
 - Anonymous checkbox values are normalized to a boolean in `req.body.is_anonymous`, so downstream persistence does not have to interpret browser checkbox strings.
 - Invalid submissions receive HTTP 400 JSON with a field-oriented `errors` array. Valid submissions receive `req.validationErrors = []` and continue with `next()`.
@@ -133,38 +135,37 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–17 | Runtime dependencies and taxonomy imports |
-| 21–27 | Database path check, `better-sqlite3` connection, and foreign-key activation |
-| 31–41 | Session-secret configuration; production requires a configured secret |
-| 43–47 | Express app creation, EJS setup, and shared `app.locals.db` |
-| 49–56 | Static public/upload directories and URL-encoded/JSON parsers |
-| 58–71 | `express-session` cookie and session middleware configuration |
-| 73–82 | Global `res.locals` branding, current user, and taxonomy values |
-| 85–93 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
-| 97–104 | `routeMounts` list for `/papers`, `/panel`, `/forum`, `/scholar`, and `/auth` |
-| 106–108 | `GET /compose` — renders the composer with global branding and taxonomy locals |
-| 110–112 | Loop mounting the modular feature placeholders |
-| 115–117 | Exact `/` placeholder |
-| 120–122 | Catch-all 404 response |
-| 126–135 | Direct-execution guard and port validation/listen |
-| 137–141 | `module.exports` — exposes the Express app and SQLite connection |
+| 1–20 | Runtime dependencies, papers-router import, and taxonomy imports |
+| 22–28 | Database path check, `better-sqlite3` connection, and foreign-key activation |
+| 32–42 | Session-secret configuration; production requires a configured secret |
+| 45–48 | Express app creation, EJS setup, and shared `app.locals.db` |
+| 52–57 | Static public/upload directories and URL-encoded/JSON parsers |
+| 61–72 | `express-session` cookie and session middleware configuration |
+| 75–83 | Global `res.locals` branding, current user, and taxonomy values |
+| 86–94 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
+| 98–104 | `routeMounts` list for paper fallback and remaining placeholder areas |
+| 107 | Mount of the functional papers router |
+| 109–111 | Loop mounting the modular feature placeholders |
+| 114–116 | Exact `/` placeholder |
+| 119–121 | Catch-all 404 response |
+| 125–134 | Direct-execution guard and port validation/listen |
+| 137–140 | `module.exports` — exposes the Express app and SQLite connection |
 
 #### Purpose & Data Flow
 
 - `app.js` opens the database initialized by `db/init.js` and fails with setup guidance if the database file is absent.
 - Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
 - Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
-- Modular route placeholders preserve the planned public URL structure and return HTTP 501 until feature routers are implemented. The root placeholder is exact and does not intercept feature paths.
-- `GET /compose` renders `views/compose.ejs`; its form points to `/papers`, which remains an unimplemented upload endpoint until the Multer/controller flow is added.
-- `app.locals.db` exposes the single SQLite connection to future route modules. The app module exports the app and connection without starting a listener when required by tests.
+- `routes/papers.js` is mounted before placeholders and provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers. Other modular placeholders remain HTTP 501.
+- `app.locals.db` exposes the single SQLite connection to route modules. The app module exports the app and connection without starting a listener when required by tests.
 
 #### Governance/Guardrail Verification
 
 - SQLite foreign-key enforcement is enabled on the application connection.
 - Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
-- The placeholder routes do not perform writes or claim successful feature behavior; unimplemented areas return 501 and unknown paths return 404.
-- The composer GET route only renders a page; it does not persist uploads, set qualification, or award points.
+- Paper lifecycle routes use session identity and controller checks; the remaining placeholders do not perform writes, and unknown paths return 404.
+- Uploads are stored under the three configured directories with randomized names and constrained file fields/types. Panel qualification and point awards remain outside this controller.
 - No session identity is rendered directly by this bootstrap beyond the `currentUser` local. Anonymous masking remains an output-layer responsibility.
 
 ### Runtime Dependency and Ignore Files
@@ -173,8 +174,8 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File and lines | Purpose |
 |---|---|
-| `package.json` 1–12 | Defines `npm run dev`, `npm run init-db`, and the runtime dependencies |
-| `package-lock.json` 1–993 | Pins the resolved npm dependency tree for repeatable installation; no functions |
+| `package.json` 1–13 | Defines `npm run dev`, `npm run init-db`, and the runtime dependencies |
+| `package-lock.json` 1–1080 | Pins the resolved npm dependency tree for repeatable installation; no functions |
 | `.gitignore` 1–2 | Excludes installed `node_modules/` contents from source changes |
 
 #### Purpose & Data Flow
@@ -186,7 +187,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Governance/Guardrail Verification
 
-- Runtime dependencies match the locked Express/EJS/session/SQLite stack.
+- Runtime dependencies include the locked Express/EJS/session/SQLite stack and Multer for multipart file parsing.
 - No forbidden framework, ORM, schema-validation library, JWT, or container dependency is introduced.
 
 ## Prompt 2.1 — Empire Journal Theme
@@ -208,8 +209,10 @@ This file defines constants only; it has no functions, request inputs, database 
 | 301–332 | `.crest-panel-member`, prominent `.ladder-maker`, and subdued `.ladder-proofreader` |
 | 334–355 | Centered `.docs-paper-sheet` and shared editor toolbar layout |
 | 357–515 | Composer-specific sheet controls, sticky toolbar, Markdown preview, math, problem/proof boxes, thumbnail preview, and filter pills |
-| 518–581 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
-| 583–683 | `@media print` — print palette, composer metadata/manuscript layout, and removal of navigation, controls, sidebars, and sheet chrome |
+| 518–520 | `.tab-panel[hidden]` — ensure Bulma display rules do not reveal inactive tab panels |
+| 522–643 | Paper-detail header, tabs, media players, review cards, and revision drawer styling |
+| 645–709 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
+| 710–810 | `@media print` — print palette, composer metadata/manuscript layout, and removal of navigation, controls, sidebars, and sheet chrome |
 
 #### Purpose & Data Flow
 
@@ -218,6 +221,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Heading sizes use `clamp()` so serif titles scale between phone and desktop widths. Inter is reserved for controls and UI, while JetBrains Mono styles mathematical and code content.
 - Empire header/card/rule classes provide symmetrical framing and double-rule borders. Track seals, review statuses, panel crests, and the two contribution ladders each have distinct visual treatments.
 - The mobile breakpoint adjusts header alignment, editor width, toolbar controls, filters, and table overflow for screens at or below 768px.
+- Paper-detail rules keep the tab controls scrollable, media frames responsive, and review/citation sections readable in both theme palettes.
 - Composer rules keep the toolbar sticky on larger screens, make write/preview states explicit, and frame problem/proof blocks while retaining the existing centered 816px sheet.
 - Print rules remove navigation and editing chrome, show the generated title/abstract/Markdown preview, and flatten `.docs-paper-sheet` for a clean manuscript print/export.
 - The theme responds to the existing `data-theme="dark"` attribute; JavaScript/localStorage theme persistence belongs to the client script and EJS head partial, not this CSS file.
@@ -360,13 +364,13 @@ This file defines constants only; it has no functions, request inputs, database 
 | 73–103 | Centered paper-sheet heading, title/abstract inputs, and print-only mirrors |
 | 105–115 | Markdown formatting toolbar for headings, emphasis, lists, math, and problem/proof boxes |
 | 118–151 | Write/Live Preview controls, print button, manuscript textarea, and rendered-preview target |
-| 153–199 | Document/media/thumbnail inputs, image-preview target, and anonymous-upload explanation |
-| 201–217 | Review submission action, page editor script, shared footer, and document close |
+| 153–203 | Document/media/thumbnail inputs, file-size guidance, image-preview target, and anonymous-upload explanation |
+| 205–218 | Review submission action, page editor script, shared footer, and document close |
 
 #### Purpose & Data Flow
 
 - The page renders shared archive navigation and theme assets, then uses `academicSubjects`, `olympiads`, and `materialCategories` locals supplied by `app.js` for track/category selectors.
-- The form posts `title`, `abstract`, `track`, `discipline`, `category`, `body_markdown`, and `is_anonymous`, matching `validatePaperDeposit`. File fields have the requested `document_file`, `media_file`, and `thumbnail_file` names for future Multer middleware.
+- The form posts `title`, `abstract`, `track`, `discipline`, `category`, `body_markdown`, and `is_anonymous`, matching `validatePaperDeposit`. Its `document_file`, `media_file`, and `thumbnail_file` fields are parsed and stored by the papers router.
 - The composer keeps Markdown as the submitted manuscript source while exposing a separate preview target. Its print-only title and abstract mirrors are populated from the editor by `/js/editor.js`.
 - The anonymous-upload explanation distinguishes public masking from private account linkage and makes clear that points/titles are contingent on qualification.
 
@@ -375,7 +379,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Track, discipline, and category options are emitted from canonical server locals; browser logic only filters which track's options are visible.
 - The form contains no client-authored point award or qualification status. Qualification remains a server/panel governance decision.
 - EJS dynamic text and option values use escaped `<%=` output. The template does not embed user manuscript content as raw HTML.
-- The `/papers` POST target remains a placeholder; upload storage, server-side file checks, persistence, and validation are not represented as complete.
+- The `/papers` POST target requires a signed-in session and passes through Multer and manual metadata validation before the controller writes the row.
 
 ### `public/js/editor.js`
 
@@ -409,7 +413,113 @@ This file defines constants only; it has no functions, request inputs, database 
 #### Governance/Guardrail Verification
 
 - No React, Vue, external Markdown parser, or additional runtime dependency is used.
-- Client-side taxonomy filtering and `accept` attributes are usability aids only; server-side validation and file inspection remain mandatory.
+- Client-side taxonomy filtering and `accept` attributes are usability aids only; the server validates taxonomy values and file extension/MIME pairs.
 - Anonymity is posted as a form choice, not used to erase the author's private identity; qualification and point/title calculations remain outside this script.
 - Missing composer controls safely skip initialization; missing KaTeX is reported when math is present, and no success-shaped rendering fallback is provided.
 - Browser verification covered academic/Olympiad option switching, Markdown preview and KaTeX, proof-box output, HTML-as-text safety, toolbar math insertion, print CSS visibility, and the print-button call.
+
+## Prompt 4.1 — Reviewer Upload, Peer Review, and Revision Lifecycle
+
+### `routes/papers.js`
+
+#### Line Range & Signature
+
+| Lines | Route / middleware block |
+|---|---|
+| 1–15 | Imports Multer, validation middleware, and paper controller |
+| 17–49 | Fixed upload root and allowed document/media/thumbnail MIME-extension pairs |
+| 52–59 | Create `uploads/docs/`, `uploads/media/`, and `uploads/thumbnails/` |
+| 62–75 | `multer.diskStorage` — stores UUID filenames in the field-specific directory |
+| 78–91 | Multer file/field limits and upload-type filtering |
+| 94–121 | `acceptPaperFiles(req, res, next)` — accepts known fields and returns controlled upload errors |
+| 124–131 | `requireAuthenticatedUser(req, res, next)` — requires an integer user id in the session |
+| 134–142 | `validateAndDiscardFiles(validator)` — cleans newly stored files when metadata validation fails |
+| 145–167 | GET `/compose`, POST `/papers`, GET `/papers/:id`, peer-review POST, and revision POST |
+| 169 | Router export |
+
+#### Purpose & Data Flow
+
+- The router is mounted before the remaining route placeholders by `app.js`; it handles the public compose/detail views and all three write endpoints.
+- Multer writes randomized filenames to fixed server-side folders. It accepts only the expected form fields and configured extension/MIME combinations, with a 250 MB per-file cap.
+- Authentication runs before any multipart parsing for deposits, reviews, and revisions. Manual validators run after Multer has populated `req.body`; rejected metadata triggers removal of the uploaded files.
+- Deposit/revision forms use `multipart/form-data`; peer reviews use the normal URL-encoded form parser from `app.js`.
+
+#### Governance/Guardrail Verification
+
+- No client filename is used as a storage path; the extension is retained only after allow-list validation and the basename is generated by `crypto.randomUUID()`.
+- The request field, extension, MIME type, file count, part count, and size are constrained before the controller receives files.
+- Only authentication is route-wide; author ownership is checked against the database in the revision controller, including for anonymous papers.
+- Uploading does not itself qualify a paper or award points.
+
+### `controllers/paperController.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–11 | Core imports, upload root, and prepared-statement cache |
+| 13–101 | `prepareStatements(db)` — static parameterized paper/review/panel/revision SQL |
+| 104–109 | `getStatements(db)` — caches prepared statements per database connection |
+| 112–128 | `discardUploadedFiles(files)` — removes files from rejected/failed requests |
+| 131–150 | `removeStoredFile(relativePath)` — prevents cleanup paths escaping `uploads/` |
+| 153–159 | `getDatabase(req)` — resolves the shared SQLite connection |
+| 162–169 | `readPaperId(req, res)` — validates route IDs |
+| 172–174 | `createAnonymousAlias()` — generates `Anonymous Scholar #XXXX` |
+| 177–187 | `getUploadReference(req, fieldName, directory)` — creates relative file references |
+| 190–201 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
+| 204–206 | `showCompose(req, res)` — renders the deposit form |
+| 209–252 | `createPaper(req, res)` — inserts a pending-panel paper and cleans files on failure |
+| 255–290 | `showPaper(req, res)` — loads paper, public review labels, panel records, and permissions |
+| 293–346 | `submitPeerReview(req, res)` — inserts one review per user/paper and applies peer thresholds in a transaction |
+| 349–421 | `revisePaper(req, res)` — enforces author/status checks, replaces files/text, and resets review status |
+| 424–431 | Exported controller handlers and upload cleanup |
+
+#### Purpose & Data Flow
+
+- All SQL is prepared once per SQLite connection and binds request/session values. Deposit inserts `review_status = 'pending_panel'` and links `author_id` privately; anonymity changes only the public alias.
+- Peer-review creation rejects the paper author and duplicate reviewers. A transaction counts verdicts and marks `needs_revision` when requests are at least two or exceed positive verdicts.
+- Revisions require the exact original `author_id` and `needs_revision` state. A revised manuscript or document/media file is required; the update increments `revision_count`, clears panel notes, and returns status to `pending_panel`.
+- Public paper and review queries select `CASE`-masked author labels and omit usernames for anonymous users. The detail view receives only these public display names for attribution.
+- Replacement files are removed only after the new database references are saved; failed request uploads are cleaned from their generated paths.
+
+#### Governance/Guardrail Verification
+
+- Peer-review rubric/verdict values are validated before persistence. No client-supplied status, author id, point value, or qualification field is trusted.
+- Anonymous uploads/reviews preserve the private foreign-key identity while their public display name is the generated alias.
+- Maker/proofreader points are not awarded here; panel evaluation and qualification governance remain separate.
+- BibTeX/APA and user-authored text are rendered through escaped EJS output. The controller does not emit user Markdown as HTML.
+- The schema permits one peer review per user per paper; duplicate review attempts return HTTP 409.
+
+### `views/paper-detail.ejs`
+
+#### Line Range & Signature
+
+| Lines | Template block |
+|---|---|
+| 1–72 | Shared page layout, Empire header, track/category seals, and review-state banners |
+| 74–98 | Four accessible tab triggers for manuscript, peer reviews, panel evaluation, and citations |
+| 100–150 | Manuscript/abstract, thumbnail, PDF/video/audio players, and escaped Markdown source |
+| 152–223 | Peer-review form, scores/feedback/anonymity, and masked review list |
+| 224–248 | Panel rubric and evaluation history |
+| 249–280 | Downloads and copyable BibTeX/APA citations |
+| 281–320 | Author-only revision drawer and multipart revised-version form |
+| 321–323 | Shared footer and document close |
+
+#### Purpose & Data Flow
+
+- The view displays paper metadata and the controller-computed public attribution. It never outputs an anonymous author's username.
+- Tab buttons target matching `.tab-panel` IDs; shared `app-client.js` applies ARIA tab behavior and citation-copy feedback.
+- The `needs_revision` banner distinguishes peer-requested revisions from panel requests. Only `canRevise`, computed by comparing the private session id to `paper.author_id`, reveals the re-upload drawer.
+- PDF files embed in an iframe; audio/video use native controls and all uploaded documents/media have download links.
+
+#### Governance/Guardrail Verification
+
+- All dynamic text and URLs use escaped EJS output; user manuscript, feedback, and panel remarks are displayed as text, not raw HTML.
+- The peer-review form is unavailable to anonymous visitors and paper authors; route/controller checks repeat those restrictions server-side.
+- The re-upload form appears only to the original author while status is `needs_revision`; server checks enforce ownership and state independently.
+- Status banners contain explicit text as well as color, and tabs support the existing accessible client-side controls.
+
+#### Lifecycle Verification
+
+- An isolated seeded-SQLite integration check exercised multipart anonymous deposit, pending-panel insertion, public alias masking, positive/revision peer-review counts, author and duplicate-review restrictions, author-only revision, and revision-count/status reset.
+- JavaScript syntax and EJS rendering checks passed; `npm install` completed with zero reported package vulnerabilities.

@@ -141,6 +141,25 @@ function validatePeerReview(req, res, next) {
   return finishValidation(req, res, next, errors);
 }
 
+// Validate the optional Markdown body on revisions; controllers require a file or body.
+function validatePaperRevision(req, res, next) {
+  const errors = [];
+  const body = req.body;
+
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    errors.push('A paper revision form is required.');
+    return finishValidation(req, res, next, errors);
+  }
+
+  if (body.body_markdown !== undefined && typeof body.body_markdown !== 'string') {
+    errors.push('Revised manuscript content must be text.');
+  } else if (typeof body.body_markdown === 'string' && body.body_markdown.length > 1000000) {
+    errors.push('Revised manuscript content must be 1,000,000 characters or fewer.');
+  }
+
+  return finishValidation(req, res, next, errors);
+}
+
 // Validate panel rubric values and decision; qualification consensus is enforced by
 // the panel controller, not inferred from untrusted form fields here.
 function validatePanelEvaluation(req, res, next) {
@@ -274,6 +293,7 @@ function validateThreadOrComment(req, res, next) {
 module.exports = {
   validatePaperDeposit,
   validatePeerReview,
+  validatePaperRevision,
   validatePanelEvaluation,
   validateThreadOrComment
 };

@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <%# Shared head loads the persisted theme, archive styles, and KaTeX renderer. %>
+  <%- include('partials/head', { pageTitle: paper.title + ' | ' + archiveName }) %>
+</head>
+<body>
+  <%# Shared navigation keeps detail pages consistent with the rest of the archive. %>
+  <%- include('partials/navbar') %>
+
+  <main class="section paper-detail-page">
+    <div class="container">
+      <%# The archive heading exposes public attribution only; anonymous identity is masked by SQL. %>
+      <header class="empire-header paper-detail-header">
+        <svg class="empire-header__seal"
+             viewBox="0 0 64 64"
+             role="img"
+             aria-labelledby="paperInstitutionSealTitle">
+          <title id="paperInstitutionSealTitle">[INSTITUTION_SEAL_SVG]</title>
+          <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+            <path d="M32 13v37M25 19h14M27 21v27M37 21v27M23 50h18M20 55h24M25 15h14"/>
+            <path d="M20 51C12 46 9 37 10 27M44 51c8-5 11-14 10-24"/>
+            <path d="M13 38c4-1 7-4 8-8M11 31c4-1 7-4 8-8M15 44c4-1 7-3 9-6"/>
+            <path d="M51 38c-4-1-7-4-8-8M53 31c-4-1-7-4-8-8M49 44c-4-1-7-3-9-6"/>
+          </g>
+        </svg>
+        <div>
+          <p class="empire-header__institution"><%= institutionName %></p>
+          <h1 class="empire-header__title"><%= paper.title %></h1>
+          <p class="paper-author">
+            Deposited by
+            <% if (paper.public_author_username) { %>
+              <a href="/scholar/<%= encodeURIComponent(paper.public_author_username) %>">
+                <%= paper.public_author_name %>
+              </a>
+            <% } else { %>
+              <%= paper.public_author_name %>
+            <% } %>
+          </p>
+        </div>
+      </header>
+
+      <%# Track/category seals and the status banner make the paper's governance state explicit. %>
+      <section class="paper-detail-meta empire-double-rule" aria-label="Archive metadata">
+        <div class="filter-pills">
+          <% if (paper.track === 'academic') { %>
+            <span class="badge-academic">Academic reviewer</span>
+          <% } else { %>
+            <span class="badge-olympiad">Olympiad reviewer</span>
+          <% } %>
+          <span class="tag is-light"><%= paper.discipline %></span>
+          <span class="tag is-light"><%= paper.category.replace(/_/g, ' ') %></span>
+          <span class="tag is-light">Revision <%= paper.revision_count %></span>
+        </div>
+
+        <% if (paper.review_status === 'qualified') { %>
+          <p class="status-qualified" role="status">Qualified by the panel</p>
+        <% } else if (paper.review_status === 'needs_revision') { %>
+          <div class="status-revision" role="alert">
+            <% if (revisionRequestedByPeers) { %>
+              <strong>Revision Requested by Peers</strong>
+              <p>Community reviews have requested changes. The author may upload a revised version below.</p>
+            <% } else { %>
+              <strong>Revision Requested by Panel</strong>
+              <p>The panel has requested changes. The author may upload a revised version below.</p>
+            <% } %>
+          </div>
+        <% } else { %>
+          <p class="status-pending" role="status">Awaiting panel review</p>
+        <% } %>
+      </section>
+
+      <%# Existing shared client tabs bind these four panels by their matching IDs. %>
+      <div class="tabs is-boxed paper-detail-tabs">
+        <ul role="tablist" aria-label="Paper sections">
+          <li>
+            <button type="button" data-tab-target="#paper-manuscript" aria-selected="true">
+              Manuscript &amp; Media
+            </button>
+          </li>
+          <li>
+            <button type="button" data-tab-target="#paper-peer-reviews" aria-selected="false">
+              Community Peer Reviews
+            </button>
+          </li>
+          <li>
+            <button type="button" data-tab-target="#paper-panel-evaluation" aria-selected="false">
+              Panel Rubric &amp; Evaluation
+            </button>
+          </li>
+          <li>
+            <button type="button" data-tab-target="#paper-citations" aria-selected="false">
+              Citations &amp; Downloads
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <%# First panel presents the archive abstract, manuscript source, and available media. %>
+      <section id="paper-manuscript" class="tab-panel is-active" aria-label="Manuscript and media">
+        <div class="columns is-multiline">
+          <article class="column is-12-tablet">
+            <div class="empire-card">
+              <h2 class="empire-card__heading">Abstract</h2>
+              <p class="paper-abstract"><%= paper.abstract %></p>
+            </div>
+          </article>
+
+          <section class="column is-12-tablet" aria-labelledby="paper-media-title">
+            <div class="empire-card">
+              <h2 id="paper-media-title" class="empire-card__heading">Manuscript &amp; Media</h2>
+              <% if (paper.thumbnail_path) { %>
+                <img class="paper-thumbnail"
+                     src="/uploads/<%= paper.thumbnail_path %>"
+                     alt="Thumbnail for <%= paper.title %>">
+              <% } %>
+
+              <% if (paper.file_path && /\.pdf$/i.test(paper.file_path)) { %>
+                <div class="paper-media-frame">
+                  <iframe title="PDF manuscript for <%= paper.title %>"
+                          src="/uploads/<%= paper.file_path %>"
+                          loading="lazy"></iframe>
+                </div>
+              <% } else if (paper.file_path) { %>
+                <p><a class="button is-light" href="/uploads/<%= paper.file_path %>" download>Download document</a></p>
+              <% } %>
+
+              <% if (paper.media_path && paper.media_type && paper.media_type.startsWith('video/')) { %>
+                <video class="paper-media-player" controls preload="metadata">
+                  <source src="/uploads/<%= paper.media_path %>" type="<%= paper.media_type %>">
+                  Your browser does not support embedded video.
+                </video>
+              <% } else if (paper.media_path && paper.media_type && paper.media_type.startsWith('audio/')) { %>
+                <audio class="paper-media-player" controls preload="metadata">
+                  <source src="/uploads/<%= paper.media_path %>" type="<%= paper.media_type %>">
+                  Your browser does not support embedded audio.
+                </audio>
+              <% } %>
+
+              <% if (paper.body_markdown) { %>
+                <h3 class="title is-4">Manuscript text</h3>
+                <pre class="paper-markdown-source"><%= paper.body_markdown %></pre>
+              <% } else if (!paper.file_path && !paper.media_path) { %>
+                <p>No manuscript or media file is attached.</p>
+              <% } %>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <%# Peer review responses remain linked privately while the rendered label honors anonymity. %>
+      <section id="paper-peer-reviews" class="tab-panel" aria-label="Community peer reviews" hidden>
+        <div class="empire-card">
+          <h2 class="empire-card__heading">Community Peer Reviews</h2>
+          <p>
+            <%= peerCounts.positive_count %> positive ·
+            <%= peerCounts.revision_count %> revision requests
+          </p>
+
+          <% if (canReview && !hasReviewed) { %>
+            <form class="paper-review-form" action="/papers/<%= paper.id %>/peer-review" method="post">
+              <div class="columns is-multiline">
+                <div class="column is-12-mobile is-4-tablet">
+                  <label class="label" for="review-verdict">Verdict</label>
+                  <div class="select is-fullwidth">
+                    <select id="review-verdict" name="verdict" required>
+                      <option value="positive">Positive</option>
+                      <option value="needs_revision">Needs revision</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="column is-6-mobile is-4-tablet">
+                  <label class="label" for="review-accuracy">Accuracy (1–5)</label>
+                  <input id="review-accuracy" class="input" type="number" name="rubric_accuracy" min="1" max="5" step="1" required>
+                </div>
+                <div class="column is-6-mobile is-4-tablet">
+                  <label class="label" for="review-clarity">Clarity (1–5)</label>
+                  <input id="review-clarity" class="input" type="number" name="rubric_clarity" min="1" max="5" step="1" required>
+                </div>
+              </div>
+              <div class="field">
+                <label class="label" for="review-feedback">Feedback</label>
+                <textarea id="review-feedback" class="textarea" name="feedback_markdown" rows="5" required></textarea>
+              </div>
+              <label class="checkbox">
+                <input type="checkbox" name="is_anonymous" value="1">
+                Submit this review anonymously
+              </label>
+              <div class="field mt-4">
+                <button class="button is-primary" type="submit">Submit peer review</button>
+              </div>
+            </form>
+          <% } else if (hasReviewed) { %>
+            <p class="status-pending">Your peer review has been recorded.</p>
+          <% } else if (isAuthor) { %>
+            <p>Authors cannot submit peer reviews for their own paper.</p>
+          <% } else { %>
+            <p><a href="/auth/login">Sign in</a> to submit a peer review.</p>
+          <% } %>
+        </div>
+
+        <% if (peerReviews.length > 0) { %>
+          <div class="paper-review-list">
+            <% peerReviews.forEach(function (review) { %>
+              <article class="empire-card paper-review-card">
+                <header class="paper-review-card__header">
+                  <h3 class="title is-5"><%= review.verdict === 'positive' ? 'Positive review' : 'Revision requested' %></h3>
+                  <p>
+                    <%= review.public_reviewer_name %> ·
+                    Accuracy <%= review.rubric_accuracy %>/5 ·
+                    Clarity <%= review.rubric_clarity %>/5
+                  </p>
+                </header>
+                <pre class="paper-markdown-source"><%= review.feedback_markdown %></pre>
+              </article>
+            <% }); %>
+          </div>
+        <% } else { %>
+          <p class="paper-empty-state">No community peer reviews have been submitted yet.</p>
+        <% } %>
+      </section>
+
+      <%# Panel-only records are shown here without allowing public users to submit evaluations. %>
+      <section id="paper-panel-evaluation" class="tab-panel" aria-label="Panel rubric and evaluation" hidden>
+        <div class="empire-card">
+          <h2 class="empire-card__heading">Panel Rubric &amp; Evaluation</h2>
+          <% if (panelEvaluations.length > 0) { %>
+            <% panelEvaluations.forEach(function (evaluation) { %>
+              <article class="panel-evaluation">
+                <h3 class="title is-5"><%= evaluation.decision === 'qualified' ? 'Qualified' : 'Revision requested' %></h3>
+                <p><%= evaluation.panelist_name %> · <%= evaluation.org_affiliation %></p>
+                <ul>
+                  <li>Rigor: <%= evaluation.score_rigor %>/5</li>
+                  <li>Clarity: <%= evaluation.score_clarity %>/5</li>
+                  <li>Originality: <%= evaluation.score_originality %>/5</li>
+                </ul>
+                <% if (evaluation.remarks) { %>
+                  <pre class="paper-markdown-source"><%= evaluation.remarks %></pre>
+                <% } %>
+              </article>
+            <% }); %>
+          <% } else { %>
+            <p>No panel evaluation has been published for this reviewer.</p>
+          <% } %>
+        </div>
+      </section>
+
+      <%# Citations use public attribution only and downloads link to the generated stored paths. %>
+      <section id="paper-citations" class="tab-panel" aria-label="Citations and downloads" hidden>
+        <div class="empire-card">
+          <h2 class="empire-card__heading">Citations &amp; Downloads</h2>
+          <% if (paper.file_path) { %>
+            <p><a class="button is-light" href="/uploads/<%= paper.file_path %>" download>Download document</a></p>
+          <% } %>
+          <% if (paper.media_path) { %>
+            <p><a class="button is-light" href="/uploads/<%= paper.media_path %>" download>Download video/audio</a></p>
+          <% } %>
+
+          <div class="citation-block">
+            <div class="citation-block__heading">
+              <h3 class="title is-5">BibTeX</h3>
+              <button class="button is-small" type="button" data-copy-citation="BibTeX" data-citation-target="paper-bibtex">
+                Copy BibTeX
+              </button>
+            </div>
+            <pre><code id="paper-bibtex"><%= citations.bibtex %></code></pre>
+          </div>
+          <div class="citation-block">
+            <div class="citation-block__heading">
+              <h3 class="title is-5">APA</h3>
+              <button class="button is-small" type="button" data-copy-citation="APA" data-citation-target="paper-apa">
+                Copy APA
+              </button>
+            </div>
+            <pre><code id="paper-apa"><%= citations.apa %></code></pre>
+          </div>
+        </div>
+      </section>
+
+      <%# Only the original private author sees a revision drawer, regardless of public anonymity. %>
+      <% if (canRevise) { %>
+        <details class="empire-card paper-revision-drawer" open>
+          <summary class="empire-card__heading">Upload revised version</summary>
+          <p>Community or panel feedback requested changes. Update the manuscript and resubmit it for review.</p>
+          <% if (paper.body_markdown) { %>
+            <details class="paper-current-version">
+              <summary>View current manuscript</summary>
+              <pre class="paper-markdown-source"><%= paper.body_markdown %></pre>
+            </details>
+          <% } %>
+          <form action="/papers/<%= paper.id %>/revise" method="post" enctype="multipart/form-data">
+            <div class="field">
+              <label class="label" for="revision-body">Revised manuscript text</label>
+              <textarea id="revision-body"
+                        class="textarea"
+                        name="body_markdown"
+                        rows="12"
+                        placeholder="Paste the revised manuscript here, or attach a replacement document/media file."></textarea>
+            </div>
+            <div class="field">
+              <label class="label" for="revision-document">Replacement document</label>
+              <input id="revision-document" class="input" type="file" name="document_file" accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain">
+            </div>
+            <div class="field">
+              <label class="label" for="revision-media">Replacement video/audio</label>
+              <input id="revision-media" class="input" type="file" name="media_file" accept=".mp4,.webm,.mp3,.wav,video/mp4,video/webm,audio/mpeg,audio/wav">
+            </div>
+            <div class="field">
+              <label class="label" for="revision-thumbnail">Replacement thumbnail</label>
+              <input id="revision-thumbnail" class="input" type="file" name="thumbnail_file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+            </div>
+            <p class="help">Each uploaded file must be 250 MB or smaller. Replaced files are removed after the new version is saved.</p>
+            <button class="button is-primary" type="submit">Submit revised version</button>
+          </form>
+        </details>
+      <% } %>
+    </div>
+  </main>
+
+  <%# Shared footer and client script bind the theme, tabs, clipboard, and math behaviors. %>
+  <%- include('partials/footer') %>
+</body>
+</html>

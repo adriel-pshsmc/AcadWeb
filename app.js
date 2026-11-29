@@ -8,6 +8,7 @@ const path = require('node:path');
 const express = require('express');
 const session = require('express-session');
 const Database = require('better-sqlite3');
+const papersRouter = require('./routes/papers');
 
 // Shared taxonomy supplies dropdowns and filter controls to every EJS response.
 const {
@@ -102,10 +103,8 @@ const routeMounts = [
   ['/auth', 'auth']
 ];
 
-// Render the composer page with the shared taxonomy and branding locals.
-app.get('/compose', (req, res) => {
-  res.render('compose');
-});
+// Mount the functional paper lifecycle before placeholders for the same URL area.
+app.use(papersRouter);
 
 for (const [mountPath, routeName] of routeMounts) {
   app.use(mountPath, createPlaceholderRouter(routeName));
