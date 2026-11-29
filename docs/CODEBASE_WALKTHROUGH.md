@@ -141,11 +141,13 @@ This file defines constants only; it has no functions, request inputs, database 
 | 58–71 | `express-session` cookie and session middleware configuration |
 | 73–82 | Global `res.locals` branding, current user, and taxonomy values |
 | 85–93 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
-| 97–107 | `routeMounts` and loop mounting `/papers`, `/panel`, `/forum`, `/scholar`, and `/auth` |
-| 110–112 | Exact `/` placeholder |
-| 115–117 | Catch-all 404 response |
-| 121–130 | Direct-execution guard and port validation/listen |
-| 133–136 | `module.exports` — exposes the Express app and SQLite connection |
+| 97–104 | `routeMounts` list for `/papers`, `/panel`, `/forum`, `/scholar`, and `/auth` |
+| 106–108 | `GET /compose` — renders the composer with global branding and taxonomy locals |
+| 110–112 | Loop mounting the modular feature placeholders |
+| 115–117 | Exact `/` placeholder |
+| 120–122 | Catch-all 404 response |
+| 126–135 | Direct-execution guard and port validation/listen |
+| 137–141 | `module.exports` — exposes the Express app and SQLite connection |
 
 #### Purpose & Data Flow
 
@@ -153,6 +155,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
 - Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
 - Modular route placeholders preserve the planned public URL structure and return HTTP 501 until feature routers are implemented. The root placeholder is exact and does not intercept feature paths.
+- `GET /compose` renders `views/compose.ejs`; its form points to `/papers`, which remains an unimplemented upload endpoint until the Multer/controller flow is added.
 - `app.locals.db` exposes the single SQLite connection to future route modules. The app module exports the app and connection without starting a listener when required by tests.
 
 #### Governance/Guardrail Verification
@@ -161,6 +164,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
 - The placeholder routes do not perform writes or claim successful feature behavior; unimplemented areas return 501 and unknown paths return 404.
+- The composer GET route only renders a page; it does not persist uploads, set qualification, or award points.
 - No session identity is rendered directly by this bootstrap beyond the `currentUser` local. Anonymous masking remains an output-layer responsibility.
 
 ### Runtime Dependency and Ignore Files
@@ -202,9 +206,10 @@ This file defines constants only; it has no functions, request inputs, database 
 | 228–245 | `.empire-double-rule`, `.empire-card`, and card-heading framing |
 | 247–299 | `.badge-academic`, `.badge-olympiad`, and qualified/pending/revision status banners |
 | 301–332 | `.crest-panel-member`, prominent `.ladder-maker`, and subdued `.ladder-proofreader` |
-| 334–361 | Centered `.docs-paper-sheet`, editor toolbars, and filter-pill layout |
-| 363–417 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
-| 419–466 | `@media print` — print palette and removal of navigation, controls, sidebars, and sheet chrome |
+| 334–355 | Centered `.docs-paper-sheet` and shared editor toolbar layout |
+| 357–515 | Composer-specific sheet controls, sticky toolbar, Markdown preview, math, problem/proof boxes, thumbnail preview, and filter pills |
+| 518–581 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
+| 583–683 | `@media print` — print palette, composer metadata/manuscript layout, and removal of navigation, controls, sidebars, and sheet chrome |
 
 #### Purpose & Data Flow
 
@@ -213,7 +218,8 @@ This file defines constants only; it has no functions, request inputs, database 
 - Heading sizes use `clamp()` so serif titles scale between phone and desktop widths. Inter is reserved for controls and UI, while JetBrains Mono styles mathematical and code content.
 - Empire header/card/rule classes provide symmetrical framing and double-rule borders. Track seals, review statuses, panel crests, and the two contribution ladders each have distinct visual treatments.
 - The mobile breakpoint adjusts header alignment, editor width, toolbar controls, filters, and table overflow for screens at or below 768px.
-- Print rules remove navigation and editing chrome and flatten `.docs-paper-sheet` for a clean manuscript print/export.
+- Composer rules keep the toolbar sticky on larger screens, make write/preview states explicit, and frame problem/proof blocks while retaining the existing centered 816px sheet.
+- Print rules remove navigation and editing chrome, show the generated title/abstract/Markdown preview, and flatten `.docs-paper-sheet` for a clean manuscript print/export.
 - The theme responds to the existing `data-theme="dark"` attribute; JavaScript/localStorage theme persistence belongs to the client script and EJS head partial, not this CSS file.
 
 #### Governance/Guardrail Verification
@@ -224,6 +230,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Focus-visible outlines use a theme-aware color for keyboard navigation.
 - Fonts are declared as families and require the EJS head to load the corresponding web-font resources; system fallbacks remain available.
 - The stylesheet includes balanced rule blocks and the requested dark-theme, mobile, and print selectors.
+- Hidden editor/preview/image states have explicit CSS because Bulma component display rules can override the browser's default `[hidden]` styling.
 
 ## Prompt 2.2 — Master Mobile-Ready EJS Partials
 
@@ -339,3 +346,70 @@ This file defines constants only; it has no functions, request inputs, database 
 - Citation content and feedback use `textContent`, avoiding HTML interpretation of citation text.
 - Missing tab targets, unavailable clipboard access, failed clipboard writes, unavailable theme storage, and unavailable KaTeX are reported explicitly.
 - Browser verification exercised theme toggling/persistence, panel visibility and ARIA selection, BibTeX copy feedback, and one-time math-render invocation.
+
+## Prompt 3.2 — Google Docs-Style Reviewer Composer
+
+### `views/compose.ejs`
+
+#### Line Range & Signature
+
+| Lines | Template block |
+|---|---|
+| 1–19 | HTML document, shared head/navbar, and composer introduction |
+| 21–71 | Multipart form and canonical track, discipline, and category controls |
+| 73–103 | Centered paper-sheet heading, title/abstract inputs, and print-only mirrors |
+| 105–115 | Markdown formatting toolbar for headings, emphasis, lists, math, and problem/proof boxes |
+| 118–151 | Write/Live Preview controls, print button, manuscript textarea, and rendered-preview target |
+| 153–199 | Document/media/thumbnail inputs, image-preview target, and anonymous-upload explanation |
+| 201–217 | Review submission action, page editor script, shared footer, and document close |
+
+#### Purpose & Data Flow
+
+- The page renders shared archive navigation and theme assets, then uses `academicSubjects`, `olympiads`, and `materialCategories` locals supplied by `app.js` for track/category selectors.
+- The form posts `title`, `abstract`, `track`, `discipline`, `category`, `body_markdown`, and `is_anonymous`, matching `validatePaperDeposit`. File fields have the requested `document_file`, `media_file`, and `thumbnail_file` names for future Multer middleware.
+- The composer keeps Markdown as the submitted manuscript source while exposing a separate preview target. Its print-only title and abstract mirrors are populated from the editor by `/js/editor.js`.
+- The anonymous-upload explanation distinguishes public masking from private account linkage and makes clear that points/titles are contingent on qualification.
+
+#### Governance/Guardrail Verification
+
+- Track, discipline, and category options are emitted from canonical server locals; browser logic only filters which track's options are visible.
+- The form contains no client-authored point award or qualification status. Qualification remains a server/panel governance decision.
+- EJS dynamic text and option values use escaped `<%=` output. The template does not embed user manuscript content as raw HTML.
+- The `/papers` POST target remains a placeholder; upload storage, server-side file checks, persistence, and validation are not represented as complete.
+
+### `public/js/editor.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–4 | Strict-mode IIFE — scopes page-specific composer behavior |
+| 6–20 | `initializeEditor()` — resolves composer controls and returns when the template is absent |
+| 22–60 | `appendInlineMarkdown(parent, text)` — creates safe text and basic inline Markdown nodes |
+| 62–179 | `renderMarkdown(markdown, target)` — renders headings, paragraphs, lists, blockquotes, code, math, and problem/proof blocks using DOM nodes |
+| 181–204 | `refreshPreview()` — refreshes preview, KaTeX output, and word count |
+| 206–216 | `refreshPrintMetadata()` — synchronizes print-only title, abstract, and taxonomy labels |
+| 218–228 | `updateDisciplineOptions()` — enables only the academic/Olympiad option group selected by the user |
+| 230–272 | `wrapSelection`, `prefixSelectedLines`, and `insertLabeledBox` — apply toolbar formatting to the Markdown textarea |
+| 274–300 | `initializeFormattingToolbar()` — binds heading, emphasis, list, math, problem, and proof actions |
+| 302–320 | `initializeModeControls()` — switches between source and rendered preview with pressed-state feedback |
+| 322–381 | `initializeFileFeedback()` — reports selected filenames and manages optional thumbnail object URLs |
+| 383–395 | `initializePrintButton()` — refreshes preview/metadata and invokes `window.print()` |
+| 397–414 | `initializeComposer()` — binds metadata/editor events and initializes page controls |
+| 416–422 | DOM-ready gate — runs once after composer markup is available |
+
+#### Purpose & Data Flow
+
+- `/js/editor.js` is loaded only by `compose.ejs`; it leaves the shared `/js/app-client.js` theme/navbar/citation behavior unchanged.
+- Formatting buttons insert Markdown into `#paper-body`, which remains the submitted `body_markdown` source. The Write/Live Preview buttons switch visibility without replacing that source.
+- Preview rendering uses `createElement`, `createTextNode`, and `textContent`, never `innerHTML`, so pasted HTML is displayed as text instead of becoming active markup. KaTeX typesets supported `$...$` and `$$...$$` expressions when available.
+- The track selector enables canonical options from the matching EJS `<optgroup>`. File selectors expose names/status and the thumbnail selector previews JPG/PNG/WebP through a revocable object URL.
+- Compile / Print PDF synchronizes metadata and preview before calling the browser print dialog; print CSS supplies the clean sheet layout.
+
+#### Governance/Guardrail Verification
+
+- No React, Vue, external Markdown parser, or additional runtime dependency is used.
+- Client-side taxonomy filtering and `accept` attributes are usability aids only; server-side validation and file inspection remain mandatory.
+- Anonymity is posted as a form choice, not used to erase the author's private identity; qualification and point/title calculations remain outside this script.
+- Missing composer controls safely skip initialization; missing KaTeX is reported when math is present, and no success-shaped rendering fallback is provided.
+- Browser verification covered academic/Olympiad option switching, Markdown preview and KaTeX, proof-box output, HTML-as-text safety, toolbar math insertion, print CSS visibility, and the print-button call.

@@ -102,6 +102,11 @@ const routeMounts = [
   ['/auth', 'auth']
 ];
 
+// Render the composer page with the shared taxonomy and branding locals.
+app.get('/compose', (req, res) => {
+  res.render('compose');
+});
+
 for (const [mountPath, routeName] of routeMounts) {
   app.use(mountPath, createPlaceholderRouter(routeName));
 }

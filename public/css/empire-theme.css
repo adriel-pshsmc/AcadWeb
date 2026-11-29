@@ -354,6 +354,160 @@ pre,
   background: var(--surface-raised);
 }
 
+/* Composer controls keep the writing surface usable, previewable, and printable. */
+.composer-toolbar {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 5;
+  margin-block: 1.25rem 0.75rem;
+  box-shadow: var(--shadow-card);
+}
+
+.composer-toolbar .button,
+.composer-mode-row .button {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.composer-toolbar .button:hover,
+.composer-mode-row .button:hover,
+.composer-mode-row .button.is-selected {
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.compose-page {
+  padding-block: clamp(1.5rem, 4vw, 3rem);
+}
+
+.compose-intro {
+  margin-bottom: 1.5rem;
+}
+
+.compose-intro .eyebrow,
+.compose-running-head {
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.compose-metadata,
+.compose-upload {
+  margin-block: 1.5rem;
+}
+
+.compose-sheet {
+  margin-block: 1.5rem;
+}
+
+.compose-sheet-header {
+  margin-bottom: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 3px double var(--border-strong);
+}
+
+.compose-running-head {
+  margin-bottom: 1.25rem;
+}
+
+.compose-title-input {
+  min-height: 3.5rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 1rem + 2vw, 2.4rem);
+}
+
+.compose-abstract-field {
+  margin-bottom: 1.5rem;
+}
+
+.composer-mode-row,
+.compose-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+
+.composer-mode-row .buttons,
+.compose-submit-row p {
+  margin-bottom: 0;
+}
+
+.markdown-editor {
+  min-height: 24rem;
+  resize: vertical;
+  font-family: var(--font-code);
+  line-height: 1.8;
+}
+
+.markdown-editor[hidden] {
+  display: none;
+}
+
+.composer-preview {
+  min-height: 24rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.composer-preview[hidden] {
+  display: none;
+}
+
+.composer-math-block {
+  overflow-x: auto;
+  padding-block: 0.75rem;
+  text-align: center;
+}
+
+.problem-proof-box {
+  margin-block: 1rem;
+  padding: 1rem 1.25rem;
+  border: 2px double var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.problem-proof-box h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.1rem;
+}
+
+.problem-proof-box--problem {
+  border-inline-start: 0.35rem solid var(--accent);
+}
+
+.problem-proof-box--proof {
+  border-inline-start: 0.35rem solid var(--success);
+}
+
+.thumbnail-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 12rem;
+  margin-top: 0.75rem;
+  border: 1px solid var(--border);
+  object-fit: contain;
+}
+
+.thumbnail-preview[hidden] {
+  display: none;
+}
+
+.compose-anonymous {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.print-only {
+  display: none;
+}
+
 .filter-pills {
   display: flex;
   flex-wrap: wrap;
@@ -414,6 +568,15 @@ pre,
   .table-container {
     overflow-x: auto;
   }
+
+  .composer-mode-row {
+    align-items: stretch;
+  }
+
+  .composer-mode-row .buttons,
+  .composer-mode-row > .button {
+    flex: 1 1 100%;
+  }
 }
 
 /* Print only the manuscript cleanly; navigation, editing controls, and sidebars are omitted. */
@@ -443,6 +606,15 @@ pre,
   .toolbar,
   .sidebar,
   .site-sidebar,
+  .empire-footer,
+  .compose-intro,
+  .compose-metadata,
+  .compose-upload,
+  .compose-submit-row,
+  .composer-mode-row,
+  .compose-editor-field > .label,
+  .compose-editor-field > .help,
+  .compose-abstract-field > .label,
   [data-print-hide],
   .button,
   button {
@@ -457,6 +629,51 @@ pre,
     border: 0;
     box-shadow: none;
     color: #111827;
+  }
+
+  .compose-page {
+    padding: 0;
+  }
+
+  .compose-sheet-header .label,
+  .compose-title-input,
+  #paper-abstract,
+  .markdown-editor {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  #markdown-preview[hidden] {
+    display: block !important;
+  }
+
+  .compose-print-title {
+    margin: 0 0 0.75rem;
+    font-family: var(--font-display);
+    font-size: 2rem;
+  }
+
+  .compose-print-metadata {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    color: #374151;
+    font-size: 0.8rem;
+  }
+
+  .compose-print-abstract {
+    margin-block: 1rem 1.5rem;
+    white-space: pre-wrap;
+  }
+
+  .composer-preview {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
   }
 
   a {

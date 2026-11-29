@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <%# Shared head applies the saved theme, Bulma, archive styling, and KaTeX. %>
+  <%- include('partials/head', { pageTitle: 'Deposit a Reviewer | ' + archiveName }) %>
+</head>
+<body>
+  <%# The shared navbar provides archive navigation and the mobile menu. %>
+  <%- include('partials/navbar') %>
+
+  <main class="section compose-page">
+    <div class="container">
+      <%# Page introduction explains the deposit flow before the metadata controls. %>
+      <header class="compose-intro empire-double-rule">
+        <p class="eyebrow">Scholarly contribution</p>
+        <h1 class="title is-2">Compose a reviewer</h1>
+        <p>Prepare an academic or Olympiad resource for community review.</p>
+      </header>
+
+      <%# Multipart form names match the paper validator and upload field contract. %>
+      <form class="compose-form" action="/papers" method="post" enctype="multipart/form-data">
+        <%# Canonical track, discipline, and category controls are server-rendered from taxonomy locals. %>
+        <section class="compose-metadata empire-card" data-print-hide aria-labelledby="deposit-details-title">
+          <h2 id="deposit-details-title" class="empire-card__heading">Deposit details</h2>
+          <div class="columns is-multiline">
+            <div class="column is-12-mobile is-4-tablet">
+              <label class="label" for="paper-track">Reviewer track</label>
+              <div class="select is-fullwidth">
+                <select id="paper-track" name="track" required>
+                  <option value="academic" selected>Academic (Grades 7–10)</option>
+                  <option value="olympiad">International Olympiad</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="column is-12-mobile is-4-tablet">
+              <label class="label" for="paper-discipline">Subject or Olympiad</label>
+              <div class="select is-fullwidth">
+                <select id="paper-discipline" name="discipline" required>
+                  <option value="" selected disabled>Choose a track first</option>
+                  <optgroup label="Academic subjects" data-track-option="academic">
+                    <% academicSubjects.forEach(function (subject) { %>
+                      <option value="<%= subject %>"><%= subject %></option>
+                    <% }); %>
+                  </optgroup>
+                  <optgroup label="International Olympiads" data-track-option="olympiad">
+                    <% olympiads.forEach(function (event) { %>
+                      <option value="<%= event.code %>"><%= event.code %> — <%= event.name %></option>
+                    <% }); %>
+                  </optgroup>
+                </select>
+              </div>
+            </div>
+
+            <div class="column is-12-mobile is-4-tablet">
+              <label class="label" for="paper-category">Material category</label>
+              <div class="select is-fullwidth">
+                <select id="paper-category" name="category" required>
+                  <option value="" selected disabled>Choose a category</option>
+                  <% Object.entries(materialCategories).forEach(function (entry) { %>
+                    <option value="<%= entry[0] %>">
+                      <%= entry[1].label %> — <%= entry[1].points %> potential maker points
+                    </option>
+                  <% }); %>
+                </select>
+              </div>
+              <p class="help">Points accrue only after panel qualification.</p>
+            </div>
+          </div>
+        </section>
+
+        <%# The paper sheet keeps title, abstract, and manuscript controls in a print-sized column. %>
+        <section class="docs-paper-sheet compose-sheet" aria-labelledby="composer-sheet-heading">
+          <header class="compose-sheet-header">
+            <p class="compose-running-head"><%= archiveName %></p>
+            <label id="composer-sheet-heading" class="label" for="paper-title">Reviewer title</label>
+            <input id="paper-title"
+                   class="input compose-title-input"
+                   type="text"
+                   name="title"
+                   maxlength="200"
+                   placeholder="Give this reviewer a clear title"
+                   required>
+            <h1 id="print-title" class="print-only compose-print-title"></h1>
+            <div class="compose-print-metadata print-only">
+              <span id="print-track"></span>
+              <span id="print-discipline"></span>
+              <span id="print-category"></span>
+            </div>
+          </header>
+
+          <%# Abstract is stored separately from the Markdown body and mirrored for print output. %>
+          <div class="field compose-abstract-field">
+            <label class="label" for="paper-abstract">Abstract</label>
+            <textarea id="paper-abstract"
+                      class="textarea"
+                      name="abstract"
+                      rows="3"
+                      placeholder="Briefly describe the material and its learning goals."
+                      required></textarea>
+            <p id="print-abstract" class="print-only compose-print-abstract"></p>
+          </div>
+
+          <%# Each toolbar button applies a Markdown operation to the selected editor text. %>
+          <div class="editor-toolbar composer-toolbar" role="toolbar" aria-label="Manuscript formatting">
+            <button class="button is-small" type="button" data-editor-action="heading1" aria-label="Insert heading level one">H1</button>
+            <button class="button is-small" type="button" data-editor-action="heading2" aria-label="Insert heading level two">H2</button>
+            <button class="button is-small" type="button" data-editor-action="bold" aria-label="Bold selection"><strong>B</strong></button>
+            <button class="button is-small" type="button" data-editor-action="italic" aria-label="Italic selection"><em>I</em></button>
+            <button class="button is-small" type="button" data-editor-action="bullet" aria-label="Create a bullet list">Bullet list</button>
+            <button class="button is-small" type="button" data-editor-action="inline-math" aria-label="Insert inline math">Inline math</button>
+            <button class="button is-small" type="button" data-editor-action="block-math" aria-label="Insert block math">Block math</button>
+            <button class="button is-small" type="button" data-editor-action="problem" aria-label="Insert a problem box">Problem box</button>
+            <button class="button is-small" type="button" data-editor-action="proof" aria-label="Insert a proof box">Proof box</button>
+          </div>
+
+          <%# Write/preview controls preserve a single Markdown source for editing and rendering. %>
+          <div class="composer-mode-row">
+            <div class="buttons has-addons" role="group" aria-label="Editor mode">
+              <button class="button is-small is-selected"
+                      type="button"
+                      data-editor-mode="write"
+                      aria-pressed="true">Write</button>
+              <button class="button is-small"
+                      type="button"
+                      data-editor-mode="preview"
+                      aria-pressed="false">Live Preview</button>
+            </div>
+            <button class="button is-small is-outlined"
+                    type="button"
+                    data-print-document>Compile / Print PDF</button>
+          </div>
+
+          <%# The textarea is the submitted source; preview markup is built safely by editor.js. %>
+          <div class="field compose-editor-field">
+            <label class="label" for="paper-body">Manuscript</label>
+            <textarea id="paper-body"
+                      class="textarea markdown-editor"
+                      name="body_markdown"
+                      rows="22"
+                      placeholder="# Main idea&#10;&#10;Write explanations in Markdown. Use $...$ for inline math and $$...$$ for display math."
+                      required
+                      spellcheck="true"></textarea>
+            <article id="markdown-preview"
+                     class="markdown-body composer-preview"
+                     aria-label="Rendered manuscript preview"
+                     hidden></article>
+            <p class="help"><span id="manuscript-count">0 words</span> · Markdown and KaTeX math are supported.</p>
+          </div>
+        </section>
+
+        <%# File fields use stable names for the future Multer upload middleware. %>
+        <section class="compose-upload empire-card" data-print-hide aria-labelledby="upload-files-title">
+          <h2 id="upload-files-title" class="empire-card__heading">Files and attribution</h2>
+          <div class="columns is-multiline">
+            <div class="column is-12-mobile is-4-tablet">
+              <label class="label" for="document-file">Document</label>
+              <input id="document-file"
+                     class="input"
+                     type="file"
+                     name="document_file"
+                     accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain"
+                     data-file-status>
+              <p class="help" data-file-status-text="document-file">PDF, DOCX, Markdown, or plain text</p>
+            </div>
+
+            <div class="column is-12-mobile is-4-tablet">
+              <label class="label" for="media-file">Video or audio</label>
+              <input id="media-file"
+                     class="input"
+                     type="file"
+                     name="media_file"
+                     accept=".mp4,.webm,.mp3,.wav,video/mp4,video/webm,audio/mpeg,audio/wav"
+                     data-file-status>
+              <p class="help" data-file-status-text="media-file">MP4, WebM, MP3, or WAV</p>
+            </div>
+
+            <div class="column is-12-mobile is-4-tablet">
+              <label class="label" for="thumbnail-file">Thumbnail image</label>
+              <input id="thumbnail-file"
+                     class="input"
+                     type="file"
+                     name="thumbnail_file"
+                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                     data-thumbnail-input>
+              <p class="help" data-thumbnail-status role="status" aria-live="polite">JPG, PNG, or WebP (optional)</p>
+              <img class="thumbnail-preview" data-thumbnail-preview alt="Selected thumbnail preview" hidden>
+            </div>
+          </div>
+
+          <%# Anonymity masks public attribution while private author linkage preserves governance. %>
+          <div class="field">
+            <label class="checkbox compose-anonymous">
+              <input type="checkbox" name="is_anonymous" value="1">
+              Upload Anonymously
+            </label>
+            <p class="help">
+              Your public name will be hidden. Points and titles still accrue privately to your account
+              if the contribution qualifies through panel review.
+            </p>
+          </div>
+        </section>
+
+        <%# Submission is explicit; qualification and point awards remain server-governed. %>
+        <div class="compose-submit-row" data-print-hide>
+          <p class="help">Submission does not guarantee qualification or points.</p>
+          <button class="button is-primary" type="submit">Submit for review</button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <%# The page-specific editor script adds formatting, preview, track selection, and file feedback. %>
+  <script src="/js/editor.js" defer></script>
+  <%- include('partials/footer') %>
+</body>
+</html>
