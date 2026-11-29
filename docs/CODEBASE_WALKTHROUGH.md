@@ -89,3 +89,135 @@ This file defines constants only; it has no functions, request inputs, database 
 - Sample author, reviewer, panelist, and comment identities are stored privately by foreign-key ID. Anonymous sample rows carry a public alias; public masking remains a responsibility of controllers/views and is not implemented by database initialization.
 - The seed data does not implement manual request validation, peer-review status transitions, qualification decisions, point calculation, or title advancement. Those remain application/controller and points-engine responsibilities.
 - Maker/proofreader point columns begin at zero; the seeded title catalog preserves distinct thresholds and perks. Actual maker points must only be granted after qualification, and proofreader points only for verified helpful reviews.
+
+## Prompt 1.3 — Server Bootstrap and Manual Validation
+
+### `middleware/validate.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–8 | Imports canonical academic, Olympiad, and material-category taxonomy |
+| 11–27 | `normalizeAnonymousFlag(body, errors)` — normalizes supported checkbox values |
+| 29–47 | `isIntegerInRange(value, minimum, maximum)` — validates numeric form fields |
+| 50–58 | `finishValidation(req, res, next, errors)` — returns 400 errors or continues |
+| 61–108 | `validatePaperDeposit(req, res, next)` — validates title, track, discipline, category, abstract, and anonymity |
+| 111–142 | `validatePeerReview(req, res, next)` — validates verdict, accuracy/clarity scores, feedback, and anonymity |
+| 146–185 | `validatePanelEvaluation(req, res, next)` — validates rubric scores, decision, and revision remarks |
+| 189–216 | `getCommentTargets(req, body)` — resolves comment targets from form fields and route params |
+| 220–271 | `validateThreadOrComment(req, res, next)` — validates thread content/discipline or a single comment target |
+| 274–279 | `module.exports` — exposes the four route middleware functions |
+
+#### Purpose & Data Flow
+
+- Route handlers pass parsed request bodies through the relevant validator before reaching controllers.
+- Multipart deposit routes must run Multer before `validatePaperDeposit`; the global parsers intentionally handle only URL-encoded and JSON bodies.
+- Paper validation restricts academic disciplines to `ACADEMIC_SUBJECTS`, Olympiad disciplines to configured Olympiad codes, and categories to keys in `MATERIAL_CATEGORIES`.
+- Peer-review and panel scores accept integer values from 1 through 5. Verdicts and decisions are restricted to the domain's supported values.
+- Thread validation uses the canonical academic and Olympiad taxonomies. Comment requests must resolve to exactly one positive integer paper or thread ID; the controller verifies that target exists.
+- Anonymous checkbox values are normalized to a boolean in `req.body.is_anonymous`, so downstream persistence does not have to interpret browser checkbox strings.
+- Invalid submissions receive HTTP 400 JSON with a field-oriented `errors` array. Valid submissions receive `req.validationErrors = []` and continue with `next()`.
+
+#### Governance/Guardrail Verification
+
+- All request checks use explicit manual `if/else` logic; no Joi, Zod, or other schema-validation package is used.
+- No SQL is executed by middleware. Controllers remain responsible for prepared statements, authentication/authorization, target existence, and persisted records.
+- `validatePanelEvaluation` validates data shape only. The panel controller must still enforce the rubric average and net-positive peer-review consensus before qualification.
+- The validators normalize anonymity choices but do not mask author fields in responses; public identity masking belongs to the controller/view output path.
+- Peer-review ownership, duplicate reviews, `panel_member` role checks, review-state transitions, and point/title calculations are not decided from untrusted form data here.
+
+### `app.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–17 | Runtime dependencies and taxonomy imports |
+| 21–27 | Database path check, `better-sqlite3` connection, and foreign-key activation |
+| 31–41 | Session-secret configuration; production requires a configured secret |
+| 43–47 | Express app creation, EJS setup, and shared `app.locals.db` |
+| 49–56 | Static public/upload directories and URL-encoded/JSON parsers |
+| 58–71 | `express-session` cookie and session middleware configuration |
+| 73–82 | Global `res.locals` branding, current user, and taxonomy values |
+| 85–93 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
+| 97–107 | `routeMounts` and loop mounting `/papers`, `/panel`, `/forum`, `/scholar`, and `/auth` |
+| 110–112 | Exact `/` placeholder |
+| 115–117 | Catch-all 404 response |
+| 121–130 | Direct-execution guard and port validation/listen |
+| 133–136 | `module.exports` — exposes the Express app and SQLite connection |
+
+#### Purpose & Data Flow
+
+- `app.js` opens the database initialized by `db/init.js` and fails with setup guidance if the database file is absent.
+- Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
+- Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
+- Modular route placeholders preserve the planned public URL structure and return HTTP 501 until feature routers are implemented. The root placeholder is exact and does not intercept feature paths.
+- `app.locals.db` exposes the single SQLite connection to future route modules. The app module exports the app and connection without starting a listener when required by tests.
+
+#### Governance/Guardrail Verification
+
+- SQLite foreign-key enforcement is enabled on the application connection.
+- Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
+- The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
+- The placeholder routes do not perform writes or claim successful feature behavior; unimplemented areas return 501 and unknown paths return 404.
+- No session identity is rendered directly by this bootstrap beyond the `currentUser` local. Anonymous masking remains an output-layer responsibility.
+
+### Runtime Dependency and Ignore Files
+
+#### Line Range & Signature
+
+| File and lines | Purpose |
+|---|---|
+| `package.json` 1–8 | Declares `better-sqlite3`, `ejs`, `express`, and `express-session` runtime dependencies |
+| `package-lock.json` 1–993 | Pins the resolved npm dependency tree for repeatable installation; no functions |
+| `.gitignore` 1–2 | Excludes installed `node_modules/` contents from source changes |
+
+#### Purpose & Data Flow
+
+- `package.json` is the direct dependency manifest used by npm; `package-lock.json` records exact transitive resolutions.
+- `node_modules/` is generated from those manifests and is not source-controlled.
+
+#### Governance/Guardrail Verification
+
+- Runtime dependencies match the locked Express/EJS/session/SQLite stack.
+- No forbidden framework, ORM, schema-validation library, JWT, or container dependency is introduced.
+
+## Prompt 2.1 — Empire Journal Theme
+
+### `public/css/empire-theme.css`
+
+#### Line Range & Signature
+
+| Lines | Styling block |
+|---|---|
+| 1 | Load-order contract: include Bulma before this theme stylesheet |
+| 3–48 | `:root` and `[data-theme="dark"]` — light/dark palette, semantic colors, shadows, and font tokens |
+| 50–108 | Global document and Bulma component defaults, links, input surfaces, and focus treatment |
+| 110–167 | Fluid academic heading scale, Inter UI controls, and JetBrains Mono code/math styling |
+| 169–198 | `.empire-header` and sub-elements — symmetrical seal/title/institution layout |
+| 201–219 | `.empire-double-rule`, `.empire-card`, and card-heading framing |
+| 221–273 | `.badge-academic`, `.badge-olympiad`, and qualified/pending/revision status banners |
+| 275–306 | `.crest-panel-member`, prominent `.ladder-maker`, and subdued `.ladder-proofreader` |
+| 308–335 | Centered `.docs-paper-sheet`, editor toolbars, and filter-pill layout |
+| 337–391 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
+| 393–440 | `@media print` — print palette and removal of navigation, controls, sidebars, and sheet chrome |
+
+#### Purpose & Data Flow
+
+- Bulma supplies the base component system; this stylesheet is loaded afterward to apply the archive's Empire journal visual identity.
+- The default `:root` tokens implement warm paper `#FAF8F5`, slate ink `#1E293B`, and antique gold `#9A7B2C`. `[data-theme="dark"]` switches to obsidian `#0F172A`, cream `#F1F5F9`, and brass `#D4AF37`.
+- Heading sizes use `clamp()` so serif titles scale between phone and desktop widths. Inter is reserved for controls and UI, while JetBrains Mono styles mathematical and code content.
+- Empire header/card/rule classes provide symmetrical framing and double-rule borders. Track seals, review statuses, panel crests, and the two contribution ladders each have distinct visual treatments.
+- The mobile breakpoint adjusts header alignment, editor width, toolbar controls, filters, and table overflow for screens at or below 768px.
+- Print rules remove navigation and editing chrome and flatten `.docs-paper-sheet` for a clean manuscript print/export.
+- The theme responds to the existing `data-theme="dark"` attribute; JavaScript/localStorage theme persistence belongs to the client script and EJS head partial, not this CSS file.
+
+#### Governance/Guardrail Verification
+
+- This file contains presentation rules only: no scripts, database access, server validation, or identity handling.
+- It uses CSS variables and Bulma overrides only; it introduces no Tailwind classes or frontend framework.
+- Statuses retain distinct semantic class names and text remains necessary in markup; color is not the sole status indicator.
+- Focus-visible outlines use a theme-aware color for keyboard navigation.
+- Fonts are declared as families and require the EJS head to load the corresponding web-font resources; system fallbacks remain available.
+- The stylesheet includes balanced rule blocks and the requested dark-theme, mobile, and print selectors.
