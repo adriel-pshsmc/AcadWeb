@@ -4,5 +4,7 @@ node_modules/
 # Keep local credentials and the mutable SQLite database out of version control.
 .env
 .env.local
+*.db
 /db/archive.db
 /db/archive.db-*
+uploads/

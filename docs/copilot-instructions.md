@@ -11,9 +11,9 @@ Save this file in your project root first so GitHub Copilot enforces all technic
 We are building an open-access **Academic & Olympiad Reviewer Repository (HAL-Inria style) + Collaborative Problem-Solving Forum (AoPS style)** for PSHS-MC students.
 
 ## 1. Locked Technical Stack & Architecture
-- **Stack:** Node.js, Express.js, EJS (Server-Side Rendered MPA), Bulma CSS, Vanilla JS (ES6+), `better-sqlite3` (prepared statements only), `express-session`, and `multer`.
+- **Stack:** Node.js, Express.js, EJS (Server-Side Rendered MPA), Bulma CSS, Vanilla JS (ES6+), `@libsql/client` with parameterized `execute` calls, `express-session`, Multer memory storage, and Vercel Blob.
 - **Forbidden Tools:** DO NOT use React, Vue, Angular, Tailwind CSS, ORMs (Prisma/Sequelize), JWTs, Docker, or TypeScript.
-- **Folder Architecture (MVC-Lite):** `config/`, `db/`, `middleware/`, `utils/`, `routes/`, `controllers/`, `views/` (`partials/`), `public/` (`css/`, `js/`), `uploads/` (`docs/`, `media/`, `thumbnails/`).
+- **Folder Architecture (MVC-Lite):** `config/`, `db/`, `middleware/`, `utils/`, `routes/`, `controllers/`, `views/` (`partials/`), and `public/` (`css/`, `js/`). New user uploads use Vercel Blob; `/uploads/` is retained only for legacy local files.
 - **Validation:** Use manual `if/else` server-side validation (`middleware/validate.js`), never Zod/Joi.
 
 ## 2. Visual Identity & UI Requirements
@@ -61,7 +61,7 @@ We are building an open-access **Academic & Olympiad Reviewer Repository (HAL-In
 
 > **Target File:** `db/init.js`
 > **Prompt:**
-> "Write `db/init.js` using `better-sqlite3` with foreign keys enabled to create and seed `db/archive.db`:
+> "Write `db/init.js` using `@libsql/client` with foreign keys enabled to create and seed the local SQLite database or configured Turso database:
 > 1. **Tables:**
 > * `users`: `(id, username, display_name, email, password_hash, batch_year, affiliation, org_tags, cv_bio, role, maker_points, proofreader_points, current_maker_title, current_proofreader_title, created_at)`
 > * `papers` (Reviewers): `(id, author_id, title, abstract, body_markdown, track, category, discipline, file_path, file_type, media_path, media_type, thumbnail_path, review_status, panel_notes, revision_count, is_anonymous, anon_alias, created_at)`
@@ -84,9 +84,9 @@ We are building an open-access **Academic & Olympiad Reviewer Repository (HAL-In
 
 > **Target Files:** `middleware/validate.js`, `app.js`
 > **Prompt:**
-> "Create `middleware/validate.js` and `app.js` using Express, EJS, `express-session`, and `better-sqlite3`:
+> "Create `middleware/validate.js` and `app.js` using Express, EJS, `express-session`, and the shared `@libsql/client` database connection:
 > 1. In `middleware/validate.js`, write manual `if/else` validators (`validatePaperDeposit`, `validatePeerReview`, `validatePanelEvaluation`, `validateThreadOrComment`) checking against `ACADEMIC_SUBJECTS`, `INTERNATIONAL_OLYMPIADS`, and `MATERIAL_CATEGORIES` from `config/taxonomy.js`.
-> 2. In `app.js`, configure static directories (`public/`, `uploads/`), session middleware, and global `res.locals` exposing `archiveName = '[ARCHIVE_NAME]'`, `institutionName = '[INSTITUTION_NAME]'`, `currentUser`, `academicSubjects`, `olympiads`, and `materialCategories`. Mount placeholder/modular routes for `/`, `/papers`, `/panel`, `/forum`, `/scholar`, and `/auth`."
+> 2. In `app.js`, serve `public/` assets and legacy `/uploads/` files, configure session middleware, and global `res.locals` exposing `archiveName = '[ARCHIVE_NAME]'`, `institutionName = '[INSTITUTION_NAME]'`, `currentUser`, `academicSubjects`, `olympiads`, and `materialCategories`. Mount placeholder/modular routes for `/`, `/papers`, `/panel`, `/forum`, `/scholar`, and `/auth`."
 > 
 > 
 
@@ -159,8 +159,8 @@ We are building an open-access **Academic & Olympiad Reviewer Repository (HAL-In
 
 > **Target Files:** `routes/papers.js`, `controllers/paperController.js`, `views/paper-detail.ejs`
 > **Prompt:**
-> "Create `routes/papers.js`, `controllers/paperController.js`, and `views/paper-detail.ejs` using `multer`, `better-sqlite3` prepared statements, and `middleware/validate.js`:
-> 1. `GET /compose` & `POST /papers`: Save uploaded files to `uploads/docs/`, `uploads/media/`, and `uploads/thumbnails/`. If `is_anonymous` is checked, assign `Anonymous Scholar #XXXX`. Insert into `papers` with `review_status = 'pending_panel'`.
+> "Create `routes/papers.js`, `controllers/paperController.js`, and `views/paper-detail.ejs` using Multer memory storage, Vercel Blob, parameterized `@libsql/client` queries, and `middleware/validate.js`:
+> 1. `GET /compose` & `POST /papers`: Upload files to Vercel Blob and persist their public URLs. If `is_anonymous` is checked, assign `Anonymous Scholar #XXXX`. Insert into `papers` with `review_status = 'pending_panel'`.
 > 2. `POST /papers/:id/peer-review`: Allow any logged-in user (except the paper's author) to submit a peer review (`positive` or `needs_revision`, accuracy/clarity 1–5, `feedback_markdown`, and `is_anonymous` toggle). If net peer reviews turn negative (or `needs_revision >= 2`), automatically update `papers.review_status = 'needs_revision'`.
 > 3. `POST /papers/:id/revise`: Allow the original author (matching `req.session.user.id === paper.author_id`, even for anonymous uploads) to upload a revised version, incrementing `revision_count` and resetting `review_status = 'pending_panel'`.
 > 4. `views/paper-detail.ejs`: Render the Empire header, track/category seals, status alert banner (including a `'Revision Requested by Peers'` notice and author re-upload drawer when `needs_revision`), embedded PDF/video/audio player, and the 4-tab view (`Manuscript & Media`, `Community Peer Reviews`, `Panel Rubric & Evaluation`, `Citations & Downloads`)."

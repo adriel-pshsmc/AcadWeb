@@ -16,9 +16,9 @@ All visible institution and product branding uses `[ARCHIVE_NAME]`, `[INSTITUTIO
 
 - **Runtime and rendering:** Node.js, Express.js, EJS, server-side rendered multi-page application.
 - **UI:** Bulma CSS and vanilla JavaScript (ES6+); no React, Vue, Angular, or Tailwind CSS.
-- **Persistence and sessions:** `better-sqlite3` with prepared statements only, and `express-session`.
-- **Uploads:** `multer`; document, media, and thumbnail files are stored in their designated upload areas.
-- **Application structure:** MVC-Lite (`config/`, `db/`, `middleware/`, `utils/`, `routes/`, `controllers/`, `views/partials/`, `public/css/`, `public/js/`, and `uploads/`).
+- **Persistence and sessions:** `@libsql/client` with parameterized `execute` calls (Turso in production, local SQLite in development), and `express-session`.
+- **Uploads:** Multer memory storage with Vercel Blob for document, media, and thumbnail files.
+- **Application structure:** MVC-Lite (`config/`, `db/`, `middleware/`, `utils/`, `routes/`, `controllers/`, `views/partials/`, and `public/css/`/`public/js/`).
 - **Validation:** manual server-side `if/else` validation in `middleware/validate.js`; do not use Joi, Zod, or other schema-validation libraries.
 - **Forbidden:** ORMs, JWTs, Docker, and TypeScript.
 - **Theme:** light/dark theme preference is persisted in `localStorage`.

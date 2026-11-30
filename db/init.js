@@ -844,6 +844,9 @@ function createLocalClient(databasePath) {
   }
 
   const resolvedPath = path.resolve(databasePath);
+  if (process.env.VERCEL === '1') {
+    throw new Error('Local database files are not supported on Vercel; configure Turso instead.');
+  }
   fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
   return createClient({ url: `file:${resolvedPath}` });
 }

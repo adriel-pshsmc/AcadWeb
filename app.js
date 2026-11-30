@@ -42,14 +42,16 @@ if (!usesTurso && !fs.existsSync(databasePath)) {
 // a fresh process-only secret so no credential is committed to source control.
 const isProduction = process.env.NODE_ENV === 'production';
 const configuredSessionSecret = process.env.SESSION_SECRET;
-if (isProduction && (!configuredSessionSecret || configuredSessionSecret.length < 32)) {
-  throw new Error('Set SESSION_SECRET to at least 32 characters before production startup.');
+if (isProduction && configuredSessionSecret && configuredSessionSecret.length < 32) {
+  throw new Error('SESSION_SECRET must be at least 32 characters when configured in production.');
 }
 
 let sessionSecret = configuredSessionSecret;
 if (!sessionSecret) {
   sessionSecret = crypto.randomBytes(32).toString('hex');
-  console.warn('SESSION_SECRET is unset; using a temporary local-development session secret.');
+  console.warn(
+    'SESSION_SECRET is unset; using an ephemeral secret. Configure a stable secret for persistent sessions.'
+  );
 }
 
 // Configure Express, EJS, and the shared asynchronous libSQL connection.
@@ -71,12 +73,13 @@ app.use(express.json());
 app.use(session({
   name: 'archive.sid',
   secret: sessionSecret,
+  proxy: true,
   resave: false,
   saveUninitialized: false,
   cookie: {
     httpOnly: true,
     sameSite: 'lax',
-    secure: isProduction,
+    secure: process.env.NODE_ENV === 'production',
     maxAge: 24 * 60 * 60 * 1000
   }
 }));
@@ -134,10 +137,11 @@ app.use((req, res) => {
 // Centralize database/network failures from async route handlers without
 // exposing internal error details to public clients.
 app.use((error, req, res, next) => {
+  const errorDetails = error instanceof Error ? error.stack : String(error);
+  console.error(`Unhandled Express error:\n${errorDetails}`);
   if (res.headersSent) {
     return next(error);
   }
-  console.error('Request could not be completed.', error);
   return res.status(500).type('text/plain').send('The request could not be completed.');
 });
 
