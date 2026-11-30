@@ -8,7 +8,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const session = require('express-session');
+// Import the Turso-backed session store alongside the shared database client.
 const db = require('./db/client');
+const TursoSessionStore = require('./db/sessionStore');
 const papersRouter = require('./routes/papers');
 const panelRouter = require('./routes/panel');
 const forumRouter = require('./routes/forum');
@@ -71,10 +73,16 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 
+// Trust Vercel's reverse proxy headers so secure session cookies are sent over HTTPS.
+app.set('trust proxy', 1);
+
 // Configure signed, HTTP-only sessions; the built-in MemoryStore is scaffold-only
 // and must be replaced with a persistent store before multi-process deployment.
+
+// Configure Express sessions to persist in Turso instead of volatile container memory.
 app.use(session({
   name: 'archive.sid',
+  store: new TursoSessionStore(db),
   secret: sessionSecret,
   proxy: true,
   resave: false,
@@ -86,6 +94,9 @@ app.use(session({
     maxAge: 24 * 60 * 60 * 1000
   }
 }));
+
+//
+app.set('trust proxy', 1);
 
 // Populate branding, session identity, and taxonomy locals for all EJS templates.
 app.use((req, res, next) => {
