@@ -5,6 +5,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
+// Keep persisted standing synchronized when peer consensus changes qualification.
+const { recalculateUserStanding } = require('../utils/pointsEngine');
+
 // Keep all persisted upload paths relative to the single public uploads root.
 const UPLOAD_ROOT = path.resolve(__dirname, '..', 'uploads');
 const statementsByDatabase = new WeakMap();
@@ -329,7 +332,11 @@ function submitPeerReview(req, res) {
       const peerCounts = statements.getPeerReviewCounts.get(paperId);
       if (peerCounts.revision_count >= 2 ||
           peerCounts.revision_count > peerCounts.positive_count) {
-        statements.requestPaperRevision.run(paperId);
+        const statusUpdate = statements.requestPaperRevision.run(paperId);
+        if (statusUpdate.changes === 1) {
+          // Recompute from qualified papers so a revision-requested paper stops earning maker points.
+          recalculateUserStanding(db, paper.author_id);
+        }
       }
 
       return { alreadyReviewed: false };

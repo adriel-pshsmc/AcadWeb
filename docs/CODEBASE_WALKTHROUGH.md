@@ -105,10 +105,10 @@ This file defines constants only; it has no functions, request inputs, database 
 | 61–108 | `validatePaperDeposit(req, res, next)` — validates title, track, discipline, category, abstract, and anonymity |
 | 111–142 | `validatePeerReview(req, res, next)` — validates verdict, accuracy/clarity scores, feedback, and anonymity |
 | 145–161 | `validatePaperRevision(req, res, next)` — validates revised manuscript text |
-| 165–204 | `validatePanelEvaluation(req, res, next)` — validates rubric scores, decision, and revision remarks |
-| 208–235 | `getCommentTargets(req, body)` — resolves comment targets from form fields and route params |
-| 239–290 | `validateThreadOrComment(req, res, next)` — validates thread content/discipline or a single comment target |
-| 293–299 | `module.exports` — exposes the route middleware functions |
+| 165–210 | `validatePanelEvaluation(req, res, next)` — validates organization, rubric scores, decision, and revision remarks |
+| 214–241 | `getCommentTargets(req, body)` — resolves comment targets from form fields and route params |
+| 245–296 | `validateThreadOrComment(req, res, next)` — validates thread content/discipline or a single comment target |
+| 298–305 | `module.exports` — exposes the route middleware functions |
 
 #### Purpose & Data Flow
 
@@ -116,6 +116,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Multipart deposit routes must run Multer before `validatePaperDeposit`; the global parsers intentionally handle only URL-encoded and JSON bodies.
 - Paper validation restricts academic disciplines to `ACADEMIC_SUBJECTS`, Olympiad disciplines to configured Olympiad codes, and categories to keys in `MATERIAL_CATEGORIES`.
 - Peer-review and panel scores accept integer values from 1 through 5. Verdicts and decisions are restricted to the domain's supported values.
+- Panel evaluation validation requires a non-empty organization affiliation and constrains its length; the panel controller verifies the selected value against the member's assigned tags.
 - Revision validation accepts an optional text body (up to 1,000,000 characters); the paper controller additionally requires revised text or a replacement document/media file.
 - Thread validation uses the canonical academic and Olympiad taxonomies. Comment requests must resolve to exactly one positive integer paper or thread ID; the controller verifies that target exists.
 - Anonymous checkbox values are normalized to a boolean in `req.body.is_anonymous`, so downstream persistence does not have to interpret browser checkbox strings.
@@ -125,7 +126,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - All request checks use explicit manual `if/else` logic; no Joi, Zod, or other schema-validation package is used.
 - No SQL is executed by middleware. Controllers remain responsible for prepared statements, authentication/authorization, target existence, and persisted records.
-- `validatePanelEvaluation` validates data shape only. The panel controller must still enforce the rubric average and net-positive peer-review consensus before qualification.
+- `validatePanelEvaluation` validates data shape only. The panel controller must still enforce the rubric average, peer-review consensus, and revision-request threshold before qualification.
 - The validators normalize anonymity choices but do not mask author fields in responses; public identity masking belongs to the controller/view output path.
 - Peer-review ownership, duplicate reviews, `panel_member` role checks, review-state transitions, and point/title calculations are not decided from untrusted form data here.
 
@@ -135,28 +136,28 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–20 | Runtime dependencies, papers-router import, and taxonomy imports |
-| 22–28 | Database path check, `better-sqlite3` connection, and foreign-key activation |
-| 32–42 | Session-secret configuration; production requires a configured secret |
-| 45–48 | Express app creation, EJS setup, and shared `app.locals.db` |
-| 52–57 | Static public/upload directories and URL-encoded/JSON parsers |
-| 61–72 | `express-session` cookie and session middleware configuration |
-| 75–83 | Global `res.locals` branding, current user, and taxonomy values |
-| 86–94 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
-| 98–104 | `routeMounts` list for paper fallback and remaining placeholder areas |
-| 107 | Mount of the functional papers router |
-| 109–111 | Loop mounting the modular feature placeholders |
-| 114–116 | Exact `/` placeholder |
-| 119–121 | Catch-all 404 response |
-| 125–134 | Direct-execution guard and port validation/listen |
-| 137–140 | `module.exports` — exposes the Express app and SQLite connection |
+| 1–19 | Runtime dependencies, papers/panel router imports, and taxonomy imports |
+| 21–29 | Database path check, `better-sqlite3` connection, and foreign-key activation |
+| 31–43 | Session-secret configuration; production requires a configured secret |
+| 45–49 | Express app creation, EJS setup, and shared `app.locals.db` |
+| 51–58 | Static public/upload directories and URL-encoded/JSON parsers |
+| 60–73 | `express-session` cookie and session middleware configuration |
+| 75–84 | Global `res.locals` branding, current user, and taxonomy values |
+| 86–95 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
+| 97–104 | `routeMounts` list for paper fallback and remaining placeholder areas |
+| 106–108 | Mount functional paper and panel routers before remaining placeholders |
+| 110–112 | Loop mounting the modular feature placeholders |
+| 114–117 | Exact `/` placeholder |
+| 119–122 | Catch-all 404 response |
+| 124–135 | Direct-execution guard and port validation/listen |
+| 137–141 | `module.exports` — exposes the Express app and SQLite connection |
 
 #### Purpose & Data Flow
 
 - `app.js` opens the database initialized by `db/init.js` and fails with setup guidance if the database file is absent.
 - Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
 - Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
-- `routes/papers.js` is mounted before placeholders and provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers. Other modular placeholders remain HTTP 501.
+- `routes/papers.js` provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers; `routes/panel.js` is mounted at `/panel`. Remaining modular placeholders return HTTP 501.
 - `app.locals.db` exposes the single SQLite connection to route modules. The app module exports the app and connection without starting a listener when required by tests.
 
 #### Governance/Guardrail Verification
@@ -211,8 +212,9 @@ This file defines constants only; it has no functions, request inputs, database 
 | 357–515 | Composer-specific sheet controls, sticky toolbar, Markdown preview, math, problem/proof boxes, thumbnail preview, and filter pills |
 | 518–520 | `.tab-panel[hidden]` — ensure Bulma display rules do not reveal inactive tab panels |
 | 522–643 | Paper-detail header, tabs, media players, review cards, and revision drawer styling |
-| 645–709 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
-| 710–810 | `@media print` — print palette, composer metadata/manuscript layout, and removal of navigation, controls, sidebars, and sheet chrome |
+| 645–755 | Panel docket tags, consensus banners, rubric sliders, and evaluation form layout |
+| 757–819 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
+| 822–922 | `@media print` — print palette, composer metadata/manuscript layout, and removal of navigation, controls, sidebars, and sheet chrome |
 
 #### Purpose & Data Flow
 
@@ -222,6 +224,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Empire header/card/rule classes provide symmetrical framing and double-rule borders. Track seals, review statuses, panel crests, and the two contribution ladders each have distinct visual treatments.
 - The mobile breakpoint adjusts header alignment, editor width, toolbar controls, filters, and table overflow for screens at or below 768px.
 - Paper-detail rules keep the tab controls scrollable, media frames responsive, and review/citation sections readable in both theme palettes.
+- Panel docket rules distinguish assigned organization tags, positive versus unresolved peer consensus, and compact rubric controls in both themes.
 - Composer rules keep the toolbar sticky on larger screens, make write/preview states explicit, and frame problem/proof blocks while retaining the existing centered 816px sheet.
 - Print rules remove navigation and editing chrome, show the generated title/abstract/Markdown preview, and flatten `.docs-paper-sheet` for a clean manuscript print/export.
 - The theme responds to the existing `data-theme="dark"` attribute; JavaScript/localStorage theme persistence belongs to the client script and EJS head partial, not this CSS file.
@@ -457,22 +460,22 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–11 | Core imports, upload root, and prepared-statement cache |
-| 13–101 | `prepareStatements(db)` — static parameterized paper/review/panel/revision SQL |
-| 104–109 | `getStatements(db)` — caches prepared statements per database connection |
-| 112–128 | `discardUploadedFiles(files)` — removes files from rejected/failed requests |
-| 131–150 | `removeStoredFile(relativePath)` — prevents cleanup paths escaping `uploads/` |
-| 153–159 | `getDatabase(req)` — resolves the shared SQLite connection |
-| 162–169 | `readPaperId(req, res)` — validates route IDs |
-| 172–174 | `createAnonymousAlias()` — generates `Anonymous Scholar #XXXX` |
-| 177–187 | `getUploadReference(req, fieldName, directory)` — creates relative file references |
-| 190–201 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
-| 204–206 | `showCompose(req, res)` — renders the deposit form |
-| 209–252 | `createPaper(req, res)` — inserts a pending-panel paper and cleans files on failure |
-| 255–290 | `showPaper(req, res)` — loads paper, public review labels, panel records, and permissions |
-| 293–346 | `submitPeerReview(req, res)` — inserts one review per user/paper and applies peer thresholds in a transaction |
-| 349–421 | `revisePaper(req, res)` — enforces author/status checks, replaces files/text, and resets review status |
-| 424–431 | Exported controller handlers and upload cleanup |
+| 1–13 | Core imports, standing-engine dependency, upload root, and prepared-statement cache |
+| 15–103 | `prepareStatements(db)` — static parameterized paper/review/panel/revision SQL |
+| 106–112 | `getStatements(db)` — caches prepared statements per database connection |
+| 115–131 | `discardUploadedFiles(files)` — removes files from rejected/failed requests |
+| 134–153 | `removeStoredFile(relativePath)` — prevents cleanup paths escaping `uploads/` |
+| 156–162 | `getDatabase(req)` — resolves the shared SQLite connection |
+| 165–172 | `readPaperId(req, res)` — validates route IDs |
+| 175–177 | `createAnonymousAlias()` — generates `Anonymous Scholar #XXXX` |
+| 180–190 | `getUploadReference(req, fieldName, directory)` — creates relative file references |
+| 193–204 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
+| 207–210 | `showCompose(req, res)` — renders the deposit form |
+| 212–255 | `createPaper(req, res)` — inserts a pending-panel paper and cleans files on failure |
+| 258–293 | `showPaper(req, res)` — loads paper, public review labels, panel records, and permissions |
+| 296–353 | `submitPeerReview(req, res)` — inserts one review per user/paper, applies peer thresholds, and recalculates author standing when qualification is suspended |
+| 356–428 | `revisePaper(req, res)` — enforces author/status checks, replaces files/text, and resets review status |
+| 431–438 | Exported controller handlers and upload cleanup |
 
 #### Purpose & Data Flow
 
@@ -486,7 +489,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - Peer-review rubric/verdict values are validated before persistence. No client-supplied status, author id, point value, or qualification field is trusted.
 - Anonymous uploads/reviews preserve the private foreign-key identity while their public display name is the generated alias.
-- Maker/proofreader points are not awarded here; panel evaluation and qualification governance remain separate.
+- This controller does not calculate points directly; it invokes the shared standing engine when peer consensus suspends a previously qualified paper.
 - BibTeX/APA and user-authored text are rendered through escaped EJS output. The controller does not emit user Markdown as HTML.
 - The schema permits one peer review per user per paper; duplicate review attempts return HTTP 409.
 
@@ -523,3 +526,122 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - An isolated seeded-SQLite integration check exercised multipart anonymous deposit, pending-panel insertion, public alias masking, positive/revision peer-review counts, author and duplicate-review restrictions, author-only revision, and revision-count/status reset.
 - JavaScript syntax and EJS rendering checks passed; `npm install` completed with zero reported package vulnerabilities.
+
+## Prompt 5.1 — Panel Committee Qualification and Dual-Ladder Standing
+
+### `utils/pointsEngine.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–6 | Taxonomy weight import, fixed proofreader award, and per-database statement cache |
+| 9–39 | `prepareStatements(db)` — prepared source-count, title-threshold, and user-update statements |
+| 42–47 | `getStatements(db)` — reuses prepared statements for one SQLite connection |
+| 50–97 | `recalculateUserStanding(db, userId)` — transactionally recomputes both point totals and current titles |
+| 100–102 | `module.exports` — exports the recalculation function |
+
+#### Purpose & Data Flow
+
+- Maker points are recomputed by counting the user's `qualified` papers by category and applying the canonical 15/25/10 weights from `MATERIAL_CATEGORIES`.
+- Proofreader points are recomputed as two points for every peer review with `is_helpful_verified = 1`.
+- The highest eligible maker and proofreader thresholds are selected separately from `titles_catalog`; absent thresholds store a `NULL` current title.
+- The engine updates both ladders in one SQLite transaction and returns the recalculated totals/titles. Repeating it is idempotent and cannot double-award points.
+
+#### Governance/Guardrail Verification
+
+- All source queries and updates are prepared statements with bound user IDs.
+- Invalid database handles and user IDs throw; a missing user or unknown qualified category also fails explicitly.
+- Point totals derive from persisted qualification/review rows, not request-provided values. No new points are granted for pending or revision-requested papers.
+
+### `routes/panel.js`
+
+#### Line Range & Signature
+
+| Lines | Route / middleware |
+|---|---|
+| 1–6 | Express, manual validator, and panel controller imports |
+| 8–10 | Router-wide committee authorization |
+| 12–18 | `GET /panel` docket and validated `POST /panel/papers/:id/evaluation` |
+| 20–21 | Router export |
+
+#### Purpose & Data Flow
+
+- The router applies the panel-member gate before rendering or evaluating any panel route.
+- Evaluation requests use the existing manual validator before entering the controller; no client-supplied status or points are accepted.
+- The existing `/auth` area remains a placeholder; a future login flow must populate `req.session.user` before committee members can use this router.
+
+#### Governance/Guardrail Verification
+
+- Access requires `req.session.user.role === 'panel_member'`, a positive session ID, and a persisted database account that still has the panel-member role.
+- The controller also verifies its route-populated panel identity before executing handlers.
+
+### `controllers/panelController.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–15 | Standing-engine import, supported committee tags, and statement cache |
+| 18–97 | `prepareStatements(db)` — prepared role, pending-docket, consensus, evaluation-upsert, and status SQL |
+| 100–105 | `getStatements(db)` — per-database statement cache |
+| 108–116 | `getAllowedOrgTags(orgTags)` — filters persisted tags against the supported committee groups |
+| 119–127 | `getDatabase(req, res)` — resolves the shared SQLite connection |
+| 130–158 | `requirePanelMember(req, res, next)` — validates session and persisted role, then loads assigned tags |
+| 161–171 | `getControllerPanelMember(req, res)` — repeats the controller-level authorization check |
+| 174–198 | `showDocket(req, res)` — loads pending papers, masked attribution, rubric state, and consensus counts |
+| 201–311 | `submitEvaluation(req, res)` — validates paper state, organization membership, rubric/consensus gates, and transactionally saves status/evaluation/standing |
+| 314–319 | Exports route middleware, handlers, and supported organization tags |
+
+#### Purpose & Data Flow
+
+- The docket lists only `pending_panel` papers, masks anonymous authors, shows assigned committee tags, and summarizes positive/revision peer-review counts.
+- Committee organization choices are restricted to the member's stored, allow-listed `org_tags`; unsupported or unassigned tags are rejected.
+- A `qualified` decision requires a rubric average of at least 4.0, at least one positive peer review, more positive than revision-requesting reviews, and fewer than two revision requests.
+- `needs_revision` decisions require remarks but do not require positive consensus. Either accepted decision updates the paper and upserts that panelist's rubric evaluation.
+- Qualification status, evaluation history, and the author's recalculated standing commit in one transaction. A paper that leaves `pending_panel` cannot be evaluated again until its workflow returns it to that state.
+
+#### Governance/Guardrail Verification
+
+- Session role checks are repeated against the database so a stale/forged `panel_member` session cannot reach committee operations.
+- Anonymous author labels are selected with `CASE`; the docket query does not expose private author IDs/usernames.
+- All dynamic SQL values are bindings. Rubric bounds and decision values are manually validated before the controller; average, review consensus, paper state, and assigned-tag membership are checked server-side.
+- The `panel_evaluations` uniqueness constraint is handled with a prepared upsert for a panelist's existing evaluation.
+- Browser sliders update only their adjacent visible outputs; the server remains authoritative for every score and qualification gate.
+
+### `views/panel-docket.ejs`
+
+#### Line Range & Signature
+
+| Lines | Template block |
+|---|---|
+| 1–10 | Shared document head and navbar |
+| 12–39 | Empire committee heading, supported/assigned org tags, and save confirmation |
+| 42–70 | Pending paper cards, archive metadata, masked author, and category/discipline seals |
+| 72–86 | Peer-review consensus counts and explicit qualification availability state |
+| 88–182 | Organization selection, three rubric sliders, decision, remarks, and submission form |
+| 184–185 | Shared footer |
+| 188–207 | Slider-to-output DOM binding |
+| 208–209 | Document close |
+
+#### Purpose & Data Flow
+
+- EJS receives only controller-selected pending papers and privacy-masked author display names.
+- Every supported committee group is displayed, with the member's assigned tags emphasized; the evaluation selector contains only assigned tags.
+- Each card shows community consensus and three 1–5 rubric sliders for rigor, clarity, and originality. A revision request is the safe default.
+- The inline DOM binding updates each `<output>` beside its slider; server validation and controller checks independently revalidate the submitted values and qualification requirements.
+
+#### Governance/Guardrail Verification
+
+- EJS dynamic text and attributes use escaped output. Anonymous papers display their public alias rather than a username.
+- The form is omitted for panel accounts with no assigned supported organization tags.
+- Qualification criteria are shown as text, and consensus/status indicators include words rather than relying only on color.
+- Inline EJS comments explain the data/display blocks, and inline JavaScript comments document the score-output DOM binding.
+
+### Qualification and Standing Verification
+
+- A seeded-SQLite HTTP integration check confirmed ordinary scholars and sessions with a forged panel role receive 403, while a persisted panel member can render and submit the docket.
+- The integration check qualified a seeded paper only after a passing rubric and positive peer consensus, verified 40 maker points/`Archival Fellow` plus two proofreader points, and confirmed repeated recalculation is idempotent.
+- It also confirmed that no-review qualification is rejected, a below-threshold rubric cannot qualify, a revision request is accepted with remarks, and peer-triggered revision revokes previously qualified maker points.
+- JavaScript syntax checks and panel-docket EJS rendering passed; the rendered page contains all six supported organization tags and the expected sliders/consensus UI.
+- Browser verification confirmed the docket renders with assigned-tag choices, and moving a rubric slider updates its associated visible score output.

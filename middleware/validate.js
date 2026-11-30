@@ -160,8 +160,8 @@ function validatePaperRevision(req, res, next) {
   return finishValidation(req, res, next, errors);
 }
 
-// Validate panel rubric values and decision; qualification consensus is enforced by
-// the panel controller, not inferred from untrusted form fields here.
+// Validate panel organization, rubric values, and decision; qualification consensus is
+// enforced by the panel controller, not inferred from untrusted form fields here.
 function validatePanelEvaluation(req, res, next) {
   const errors = [];
   const body = req.body;
@@ -169,6 +169,12 @@ function validatePanelEvaluation(req, res, next) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     errors.push('A panel-evaluation form is required.');
     return finishValidation(req, res, next, errors);
+  }
+
+  if (typeof body.org_affiliation !== 'string' || body.org_affiliation.trim() === '') {
+    errors.push('Choose an organization affiliation for this evaluation.');
+  } else if (body.org_affiliation.trim().length > 80) {
+    errors.push('Organization affiliation must be 80 characters or fewer.');
   }
 
   if (!isIntegerInRange(body.score_rigor, 1, 5)) {

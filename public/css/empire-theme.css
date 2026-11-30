@@ -641,6 +641,118 @@ pre,
   color: var(--muted);
 }
 
+/* Panel docket cards separate archive metadata, consensus signals, and committee controls. */
+.panel-docket-header {
+  margin-bottom: 1.5rem;
+}
+
+.panel-org-tags,
+.panel-paper-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.panel-org-tag {
+  border: 1px double var(--accent);
+  color: var(--accent-contrast);
+}
+
+.panel-org-tag--assigned {
+  font-weight: 700;
+}
+
+.panel-org-tag--available {
+  border-style: dotted;
+  opacity: 0.72;
+}
+
+.panel-docket-list {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.panel-docket-card {
+  min-width: 0;
+}
+
+.panel-docket-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.panel-docket-card__header .title {
+  margin-bottom: 0.5rem;
+}
+
+.panel-paper-author,
+.panel-paper-abstract {
+  color: var(--muted);
+}
+
+.panel-paper-abstract {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.panel-consensus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin-block: 1.25rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  background: var(--surface-raised);
+}
+
+.panel-consensus--positive {
+  border-left-color: var(--accent);
+}
+
+.panel-consensus--waiting {
+  border-left-style: double;
+}
+
+.panel-evaluation-form {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px double var(--border);
+}
+
+.panel-rubric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem 1.25rem;
+}
+
+.panel-rubric-field {
+  min-width: 0;
+}
+
+.panel-rubric-field output {
+  display: inline-block;
+  min-width: 1.5em;
+  color: var(--accent-contrast);
+  font-family: var(--font-code);
+  text-align: center;
+}
+
+.panel-rubric-slider {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.panel-docket-empty {
+  color: var(--muted);
+}
+
 /* Small screens stack the symmetric header and let controls/cards use the full viewport. */
 @media screen and (max-width: 768px) {
   .empire-header {
