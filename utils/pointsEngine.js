@@ -3,100 +3,121 @@
 // Keep maker weights canonical and apply the separate proofreader award per verified review.
 const { MATERIAL_CATEGORIES } = require('../config/taxonomy');
 const PROOFREADER_POINTS_PER_REVIEW = 2;
-const statementsByDatabase = new WeakMap();
 
-// Prepare standing queries once for each SQLite connection and bind all user IDs.
-function prepareStatements(db) {
-  return {
-    userExists: db.prepare('SELECT id FROM users WHERE id = ?'),
-    qualifiedPaperCategories: db.prepare(`
-      SELECT category, COUNT(*) AS contribution_count
-      FROM papers
-      WHERE author_id = ? AND review_status = 'qualified'
-      GROUP BY category
-    `),
-    verifiedHelpfulReviews: db.prepare(`
-      SELECT COUNT(*) AS review_count
-      FROM peer_reviews
-      WHERE reviewer_id = ? AND is_helpful_verified = 1
-    `),
-    titleAtStanding: db.prepare(`
-      SELECT title_name
-      FROM titles_catalog
-      WHERE track_type = ? AND min_points <= ?
-      ORDER BY min_points DESC
-      LIMIT 1
-    `),
-    updateStanding: db.prepare(`
-      UPDATE users
-      SET maker_points = @makerPoints,
-          proofreader_points = @proofreaderPoints,
-          current_maker_title = @makerTitle,
-          current_proofreader_title = @proofreaderTitle
-      WHERE id = @userId
-    `)
-  };
-}
-
-// Reuse prepared queries without sharing statements between different databases.
-function getStatements(db) {
-  if (!statementsByDatabase.has(db)) {
-    statementsByDatabase.set(db, prepareStatements(db));
-  }
-  return statementsByDatabase.get(db);
-}
-
-// Recompute both ladders from their source records so repeated calls cannot double-award points.
-function recalculateUserStanding(db, userId) {
-  if (!db || typeof db.prepare !== 'function' || typeof db.transaction !== 'function') {
-    throw new TypeError('A better-sqlite3 database connection is required.');
+// Recompute both ladders from source records so repeated calls cannot double-award points.
+async function recalculateUserStanding(db, userId, activeTransaction) {
+  if (!db || typeof db.execute !== 'function') {
+    throw new TypeError('An @libsql/client-compatible database connection is required.');
   } else if (!Number.isSafeInteger(userId) || userId < 1) {
     throw new TypeError('userId must be a positive safe integer.');
   }
 
-  const statements = getStatements(db);
-  const recalculate = db.transaction(() => {
-    if (!statements.userExists.get(userId)) {
+  const recalculate = async (transaction) => {
+    const userResult = await transaction.execute({
+      sql: 'SELECT id FROM users WHERE id = ?',
+      args: [userId]
+    });
+    if (userResult.rows.length === 0) {
       throw new RangeError(`Cannot recalculate standing for missing user ${userId}.`);
     }
 
+    const papersResult = await transaction.execute({
+      sql: `
+        SELECT category, COUNT(*) AS contribution_count
+        FROM papers
+        WHERE author_id = ? AND review_status = 'qualified'
+        GROUP BY category
+      `,
+      args: [userId]
+    });
     let makerPoints = 0;
-    const qualifiedPapers = statements.qualifiedPaperCategories.all(userId);
-    for (const contribution of qualifiedPapers) {
-      if (!Object.prototype.hasOwnProperty.call(MATERIAL_CATEGORIES, contribution.category)) {
-        throw new Error(`Unknown qualified paper category: ${contribution.category}`);
+    for (const contribution of papersResult.rows) {
+      const category = String(contribution.category);
+      if (!Object.prototype.hasOwnProperty.call(MATERIAL_CATEGORIES, category)) {
+        throw new Error(`Unknown qualified paper category: ${category}`);
       }
-
-      makerPoints += MATERIAL_CATEGORIES[contribution.category].points *
-        contribution.contribution_count;
+      makerPoints += MATERIAL_CATEGORIES[category].points *
+        Number(contribution.contribution_count);
     }
 
-    const helpfulReviewCount = statements.verifiedHelpfulReviews.get(userId).review_count;
-    const proofreaderPoints = helpfulReviewCount * PROOFREADER_POINTS_PER_REVIEW;
-    const makerTitle = statements.titleAtStanding.get('maker', makerPoints);
-    const proofreaderTitle = statements.titleAtStanding.get('proofreader', proofreaderPoints);
+    const reviewsResult = await transaction.execute({
+      sql: `
+        SELECT COUNT(*) AS review_count
+        FROM peer_reviews
+        WHERE reviewer_id = ? AND is_helpful_verified = 1
+      `,
+      args: [userId]
+    });
+    const proofreaderPoints = Number(reviewsResult.rows[0].review_count) *
+      PROOFREADER_POINTS_PER_REVIEW;
 
-    statements.updateStanding.run({
-      userId,
-      makerPoints,
-      proofreaderPoints,
-      makerTitle: makerTitle ? makerTitle.title_name : null,
-      proofreaderTitle: proofreaderTitle ? proofreaderTitle.title_name : null
+    const makerTitleResult = await transaction.execute({
+      sql: `
+        SELECT title_name
+        FROM titles_catalog
+        WHERE track_type = ? AND min_points <= ?
+        ORDER BY min_points DESC
+        LIMIT 1
+      `,
+      args: ['maker', makerPoints]
+    });
+    const proofreaderTitleResult = await transaction.execute({
+      sql: `
+        SELECT title_name
+        FROM titles_catalog
+        WHERE track_type = ? AND min_points <= ?
+        ORDER BY min_points DESC
+        LIMIT 1
+      `,
+      args: ['proofreader', proofreaderPoints]
+    });
+    const makerTitle = makerTitleResult.rows[0]
+      ? makerTitleResult.rows[0].title_name
+      : null;
+    const proofreaderTitle = proofreaderTitleResult.rows[0]
+      ? proofreaderTitleResult.rows[0].title_name
+      : null;
+
+    await transaction.execute({
+      sql: `
+        UPDATE users
+        SET maker_points = ?,
+            proofreader_points = ?,
+            current_maker_title = ?,
+            current_proofreader_title = ?
+        WHERE id = ?
+      `,
+      args: [makerPoints, proofreaderPoints, makerTitle, proofreaderTitle, userId]
     });
 
     return {
       userId,
       makerPoints,
       proofreaderPoints,
-      currentMakerTitle: makerTitle ? makerTitle.title_name : null,
-      currentProofreaderTitle: proofreaderTitle ? proofreaderTitle.title_name : null
+      currentMakerTitle: makerTitle,
+      currentProofreaderTitle: proofreaderTitle
     };
-  });
+  };
 
-  return recalculate();
+  if (activeTransaction) {
+    if (typeof activeTransaction.execute !== 'function') {
+      throw new TypeError('activeTransaction must support parameterized execute calls.');
+    }
+    return recalculate(activeTransaction);
+  }
+
+  const transaction = await db.transaction('write');
+  try {
+    const standing = await recalculate(transaction);
+    await transaction.commit();
+    return standing;
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
 }
 
-// Export the idempotent recalculation entry point for qualification/review workflows.
+// Export async, idempotent recalculation for qualification and review workflows.
 module.exports = {
   recalculateUserStanding
 };

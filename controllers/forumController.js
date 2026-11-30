@@ -1,113 +1,14 @@
 'use strict';
 
-// Import canonical forums, use the shared anonymity label, and cache SQL per database.
+// Import canonical forums, use the shared anonymity label, and query via libSQL.
 const {
   ACADEMIC_SUBJECTS,
   INTERNATIONAL_OLYMPIADS
 } = require('../config/taxonomy');
 const { createAnonymousAlias } = require('../utils/anonymous');
 const { sanitizePublicAuthor } = require('../utils/anonymizer');
-const statementsByDatabase = new WeakMap();
 
-// Prepare directory, detail, comment, creation, and verified-solution statements.
-function prepareStatements(db) {
-  return {
-    getForumThreads: db.prepare(`
-      SELECT thread.id, thread.title, thread.body_markdown, thread.discipline,
-             thread.is_solved, thread.is_anonymous, thread.anon_alias, thread.created_at,
-             CASE WHEN thread.is_anonymous = 1
-               THEN COALESCE(thread.anon_alias, 'Anonymous Scholar')
-               ELSE author.display_name
-             END AS public_author_name,
-             CASE WHEN thread.is_anonymous = 1 THEN NULL ELSE author.username END
-               AS public_author_username,
-             COALESCE(comment_counts.comment_count, 0) AS comment_count
-      FROM threads thread
-      JOIN users author ON author.id = thread.author_id
-      LEFT JOIN (
-        SELECT thread_id, COUNT(*) AS comment_count
-        FROM comments
-        WHERE thread_id IS NOT NULL
-        GROUP BY thread_id
-      ) comment_counts ON comment_counts.thread_id = thread.id
-      WHERE (@discipline IS NULL OR thread.discipline = @discipline)
-        AND (
-          @query = ''
-          OR thread.title LIKE @pattern ESCAPE '\\'
-          OR thread.body_markdown LIKE @pattern ESCAPE '\\'
-          OR thread.discipline LIKE @pattern ESCAPE '\\'
-        )
-      ORDER BY thread.is_solved ASC, thread.created_at DESC, thread.id DESC
-      LIMIT 100
-    `),
-    getThread: db.prepare(`
-      SELECT thread.id, thread.author_id, thread.title, thread.body_markdown,
-             thread.discipline, thread.is_solved, thread.is_anonymous,
-             thread.anon_alias, thread.created_at,
-             CASE WHEN thread.is_anonymous = 1
-               THEN COALESCE(thread.anon_alias, 'Anonymous Scholar')
-               ELSE author.display_name
-             END AS public_author_name,
-             CASE WHEN thread.is_anonymous = 1 THEN NULL ELSE author.username END
-               AS public_author_username
-      FROM threads thread
-      JOIN users author ON author.id = thread.author_id
-      WHERE thread.id = ?
-    `),
-    getThreadComments: db.prepare(`
-      SELECT comment.id, comment.author_id, comment.body_markdown,
-             comment.is_verified_solution, comment.is_anonymous,
-             comment.anon_alias, comment.created_at,
-             CASE WHEN comment.is_anonymous = 1
-               THEN COALESCE(comment.anon_alias, 'Anonymous Scholar')
-               ELSE author.display_name
-             END AS public_author_name,
-             CASE WHEN comment.is_anonymous = 1 THEN NULL ELSE author.username END
-               AS public_author_username
-      FROM comments comment
-      JOIN users author ON author.id = comment.author_id
-      WHERE comment.thread_id = ?
-      ORDER BY comment.is_verified_solution DESC, comment.created_at ASC, comment.id ASC
-    `),
-    insertThread: db.prepare(`
-      INSERT INTO threads
-        (author_id, title, body_markdown, discipline, is_anonymous, anon_alias)
-      VALUES
-        (@authorId, @title, @body, @discipline, @isAnonymous, @anonAlias)
-    `),
-    insertComment: db.prepare(`
-      INSERT INTO comments
-        (author_id, thread_id, body_markdown, is_anonymous, anon_alias)
-      VALUES
-        (@authorId, @threadId, @body, @isAnonymous, @anonAlias)
-    `),
-    getThreadOwner: db.prepare('SELECT id, author_id FROM threads WHERE id = ?'),
-    getCommentForThread: db.prepare(`
-      SELECT id, thread_id, is_verified_solution
-      FROM comments
-      WHERE id = ? AND thread_id = ?
-    `),
-    clearVerifiedSolutions: db.prepare(`
-      UPDATE comments
-      SET is_verified_solution = 0
-      WHERE thread_id = ? AND is_verified_solution = 1
-    `),
-    markVerifiedSolution: db.prepare(`
-      UPDATE comments
-      SET is_verified_solution = 1
-      WHERE id = ? AND thread_id = ?
-    `),
-    markThreadSolved: db.prepare('UPDATE threads SET is_solved = 1 WHERE id = ?')
-  };
-}
-
-// Reuse prepared statements without crossing database connections.
-function getStatements(db) {
-  if (!statementsByDatabase.has(db)) {
-    statementsByDatabase.set(db, prepareStatements(db));
-  }
-  return statementsByDatabase.get(db);
-}
+const academicDisciplinePlaceholders = ACADEMIC_SUBJECTS.map(() => '?').join(', ');
 
 // Escape LIKE wildcards so searches treat user text as a phrase, not a pattern.
 function escapeLikeTerm(term) {
@@ -146,13 +47,11 @@ function readForumFilters(req, res) {
   };
 }
 
-// Resolve the shared connection and return an explicit response if setup is incomplete.
-function getDatabase(req, res) {
+// Resolve the shared asynchronous connection or let Express handle setup errors.
+function getDatabase(req) {
   const db = req.app && req.app.locals && req.app.locals.db;
-  if (!db || typeof db.prepare !== 'function') {
-    console.error('Forum route has no configured SQLite database connection.');
-    res.status(500).type('text').send('The problem forum is temporarily unavailable.');
-    return null;
+  if (!db || typeof db.execute !== 'function') {
+    throw new Error('Forum routes require an @libsql/client connection.');
   }
   return db;
 }
@@ -182,127 +81,188 @@ function readRouteId(req, res, fieldName) {
   return id;
 }
 
-// Render the categorized directory and the latest solved/open standalone threads.
-function showForum(req, res) {
+// Render the categorized directory and latest standalone problem threads.
+async function showForum(req, res, next) {
   const filters = readForumFilters(req, res);
   if (!filters) {
     return;
   }
 
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
+  const threadSql = `
+    SELECT thread.id, thread.title, thread.body_markdown, thread.discipline,
+           thread.is_solved, thread.is_anonymous, thread.anon_alias, thread.created_at,
+           CASE WHEN thread.is_anonymous = 1
+             THEN COALESCE(thread.anon_alias, 'Anonymous Scholar')
+             ELSE author.display_name
+           END AS public_author_name,
+           CASE WHEN thread.is_anonymous = 1 THEN NULL ELSE author.username
+             END AS public_author_username,
+           COALESCE(comment_counts.comment_count, 0) AS comment_count
+    FROM threads thread
+    JOIN users author ON author.id = thread.author_id
+    LEFT JOIN (
+      SELECT thread_id, COUNT(*) AS comment_count
+      FROM comments
+      WHERE thread_id IS NOT NULL
+      GROUP BY thread_id
+    ) comment_counts ON comment_counts.thread_id = thread.id
+    WHERE (? IS NULL OR thread.discipline = ?)
+      AND (
+        ? = ''
+        OR thread.title LIKE ? ESCAPE '\\'
+        OR thread.body_markdown LIKE ? ESCAPE '\\'
+        OR thread.discipline LIKE ? ESCAPE '\\'
+      )
+    ORDER BY thread.is_solved ASC, thread.created_at DESC, thread.id DESC
+    LIMIT 100
+  `;
 
   try {
-    const threads = getStatements(db).getForumThreads.all({
-      discipline: filters.discipline,
-      query: filters.query,
-      pattern: filters.pattern
+    const db = getDatabase(req);
+    const result = await db.execute({
+      sql: threadSql,
+      args: [
+        filters.discipline, filters.discipline,
+        filters.query, filters.pattern, filters.pattern, filters.pattern
+      ]
     });
     return res.render('forum', {
       forumSearch: filters,
-      threads
+      threads: result.rows.map(sanitizePublicAuthor)
     });
   } catch (error) {
-    console.error('Problem forum directory could not be loaded.', error);
-    return res.status(500).type('text').send('The problem forum could not be loaded.');
+    return next(error);
   }
 }
 
 // Create a no-upload problem thread and privately retain its author ID.
-function createThread(req, res) {
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
-
+async function createThread(req, res, next) {
   const isAnonymous = req.body.is_anonymous === true;
   try {
-    const result = getStatements(db).insertThread.run({
-      authorId: req.session.user.id,
-      title: req.body.title.trim(),
-      body: req.body.body_markdown.trim(),
-      discipline: req.body.discipline,
-      isAnonymous: isAnonymous ? 1 : 0,
-      anonAlias: isAnonymous ? createAnonymousAlias() : null
+    const db = getDatabase(req);
+    const result = await db.execute({
+      sql: `
+        INSERT INTO threads
+          (author_id, title, body_markdown, discipline, is_anonymous, anon_alias)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `,
+      args: [
+        req.session.user.id,
+        req.body.title.trim(),
+        req.body.body_markdown.trim(),
+        req.body.discipline,
+        isAnonymous ? 1 : 0,
+        isAnonymous ? createAnonymousAlias() : null
+      ]
     });
     return res.redirect(303, `/forum/${result.lastInsertRowid}`);
   } catch (error) {
-    console.error('Problem thread could not be created.', error);
-    return res.status(500).type('text').send('The problem thread could not be created.');
+    return next(error);
   }
 }
 
-// Load the thread and its masked, chronological discussion without exposing private IDs.
-function showThread(req, res) {
+// Load the thread and masked chronological discussion without exposing private IDs.
+async function showThread(req, res, next) {
   const threadId = readRouteId(req, res, 'id');
   if (threadId === null) {
     return;
   }
 
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
-
   try {
-    const statements = getStatements(db);
-    const thread = statements.getThread.get(threadId);
+    const db = getDatabase(req);
+    const threadResult = await db.execute({
+      sql: `
+        SELECT thread.id, thread.author_id, thread.title, thread.body_markdown,
+               thread.discipline, thread.is_solved, thread.is_anonymous,
+               thread.anon_alias, thread.created_at,
+               CASE WHEN thread.is_anonymous = 1
+                 THEN COALESCE(thread.anon_alias, 'Anonymous Scholar')
+                 ELSE author.display_name
+               END AS public_author_name,
+               CASE WHEN thread.is_anonymous = 1 THEN NULL ELSE author.username
+                 END AS public_author_username
+        FROM threads thread
+        JOIN users author ON author.id = thread.author_id
+        WHERE thread.id = ?
+      `,
+      args: [threadId]
+    });
+    const thread = threadResult.rows[0];
     if (!thread) {
       return res.status(404).type('text').send('Problem thread not found.');
     }
 
+    const commentsResult = await db.execute({
+      sql: `
+        SELECT comment.id, comment.author_id, comment.body_markdown,
+               comment.is_verified_solution, comment.is_anonymous,
+               comment.anon_alias, comment.created_at,
+               CASE WHEN comment.is_anonymous = 1
+                 THEN COALESCE(comment.anon_alias, 'Anonymous Scholar')
+                 ELSE author.display_name
+               END AS public_author_name,
+               CASE WHEN comment.is_anonymous = 1 THEN NULL ELSE author.username
+                 END AS public_author_username
+        FROM comments comment
+        JOIN users author ON author.id = comment.author_id
+        WHERE comment.thread_id = ?
+        ORDER BY comment.is_verified_solution DESC, comment.created_at ASC, comment.id ASC
+      `,
+      args: [threadId]
+    });
     const user = req.session && req.session.user;
-    const comments = statements.getThreadComments.all(threadId);
     // Check ownership before removing private IDs from the records sent to EJS.
-    const canMarkSolutions = Boolean(user && user.id === thread.author_id);
+    const canMarkSolutions = Boolean(user && Number(user.id) === Number(thread.author_id));
     return res.render('thread-detail', {
       thread: sanitizePublicAuthor(thread),
-      comments: comments.map(sanitizePublicAuthor),
+      comments: commentsResult.rows.map(sanitizePublicAuthor),
       canMarkSolutions
     });
   } catch (error) {
-    console.error('Problem thread could not be loaded.', error);
-    return res.status(500).type('text').send('The problem discussion could not be loaded.');
+    return next(error);
   }
 }
 
 // Add a reply to the chosen thread while preserving private commenter identity.
-function createComment(req, res) {
+async function createComment(req, res, next) {
   const threadId = readRouteId(req, res, 'id');
   if (threadId === null) {
     return;
   }
 
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
-
-  const statements = getStatements(db);
-  if (!statements.getThreadOwner.get(threadId)) {
-    return res.status(404).type('text').send('Problem thread not found.');
-  }
-
   const isAnonymous = req.body.is_anonymous === true;
   try {
-    statements.insertComment.run({
-      authorId: req.session.user.id,
-      threadId,
-      body: req.body.body_markdown.trim(),
-      isAnonymous: isAnonymous ? 1 : 0,
-      anonAlias: isAnonymous ? createAnonymousAlias() : null
+    const db = getDatabase(req);
+    const threadResult = await db.execute({
+      sql: 'SELECT id FROM threads WHERE id = ?',
+      args: [threadId]
+    });
+    if (threadResult.rows.length === 0) {
+      return res.status(404).type('text').send('Problem thread not found.');
+    }
+
+    await db.execute({
+      sql: `
+        INSERT INTO comments
+          (author_id, thread_id, body_markdown, is_anonymous, anon_alias)
+        VALUES (?, ?, ?, ?, ?)
+      `,
+      args: [
+        req.session.user.id,
+        threadId,
+        req.body.body_markdown.trim(),
+        isAnonymous ? 1 : 0,
+        isAnonymous ? createAnonymousAlias() : null
+      ]
     });
     return res.redirect(303, `/forum/${threadId}`);
   } catch (error) {
-    console.error('Problem-thread comment could not be saved.', error);
-    return res.status(500).type('text').send('Your comment could not be saved.');
+    return next(error);
   }
 }
 
 // Let only the thread author select one verified solution and mark the thread solved.
-function markVerifiedSolution(req, res) {
+async function markVerifiedSolution(req, res, next) {
   const threadId = readRouteId(req, res, 'id');
   if (threadId === null) {
     return;
@@ -312,46 +272,54 @@ function markVerifiedSolution(req, res) {
     return;
   }
 
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
-
+  let transaction;
   try {
-    const result = db.transaction(() => {
-      const statements = getStatements(db);
-      const thread = statements.getThreadOwner.get(threadId);
-      if (!thread) {
-        return { kind: 'not-found' };
-      } else if (thread.author_id !== req.session.user.id) {
-        return { kind: 'forbidden' };
-      }
-
-      const comment = statements.getCommentForThread.get(commentId, threadId);
-      if (!comment) {
-        return { kind: 'comment-not-found' };
-      }
-
-      statements.clearVerifiedSolutions.run(threadId);
-      const update = statements.markVerifiedSolution.run(commentId, threadId);
-      if (update.changes !== 1) {
-        throw new Error(`Comment ${commentId} could not be marked as a solution.`);
-      }
-      statements.markThreadSolved.run(threadId);
-      return { kind: 'saved' };
-    })();
-
-    if (result.kind === 'not-found') {
+    const db = getDatabase(req);
+    transaction = await db.transaction('write');
+    const threadResult = await transaction.execute({
+      sql: 'SELECT id, author_id FROM threads WHERE id = ?',
+      args: [threadId]
+    });
+    const thread = threadResult.rows[0];
+    if (!thread) {
+      await transaction.rollback();
       return res.status(404).type('text').send('Problem thread not found.');
-    } else if (result.kind === 'forbidden') {
+    } else if (Number(thread.author_id) !== Number(req.session.user.id)) {
+      await transaction.rollback();
       return res.status(403).type('text').send('Only the thread author may verify a solution.');
-    } else if (result.kind === 'comment-not-found') {
+    }
+
+    const commentResult = await transaction.execute({
+      sql: 'SELECT id FROM comments WHERE id = ? AND thread_id = ?',
+      args: [commentId, threadId]
+    });
+    if (commentResult.rows.length === 0) {
+      await transaction.rollback();
       return res.status(404).type('text').send('That comment does not belong to this thread.');
     }
+
+    await transaction.execute({
+      sql: 'UPDATE comments SET is_verified_solution = 0 WHERE thread_id = ? AND is_verified_solution = 1',
+      args: [threadId]
+    });
+    const update = await transaction.execute({
+      sql: 'UPDATE comments SET is_verified_solution = 1 WHERE id = ? AND thread_id = ?',
+      args: [commentId, threadId]
+    });
+    if (Number(update.rowsAffected) !== 1) {
+      throw new Error(`Comment ${commentId} could not be marked as a solution.`);
+    }
+    await transaction.execute({
+      sql: 'UPDATE threads SET is_solved = 1 WHERE id = ?',
+      args: [threadId]
+    });
+    await transaction.commit();
     return res.redirect(303, `/forum/${threadId}`);
   } catch (error) {
-    console.error('Verified solution could not be saved.', error);
-    return res.status(500).type('text').send('The verified solution could not be saved.');
+    if (transaction) {
+      await transaction.rollback();
+    }
+    return next(error);
   }
 }
 

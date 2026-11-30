@@ -1,8 +1,6 @@
 'use strict';
 
-// Core modules define per-field upload policy and allocate unguessable filenames.
-const crypto = require('node:crypto');
-const fs = require('node:fs');
+// Path helpers define the allowed extension/MIME pairs for each upload field.
 const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
@@ -13,8 +11,8 @@ const {
 } = require('../middleware/validate');
 const paperController = require('../controllers/paperController');
 
-// Keep upload directories and accepted MIME/extension pairs fixed by form field.
-const uploadRoot = path.resolve(__dirname, '..', 'uploads');
+// Keep upload formats fixed and cap the full multipart payload for serverless requests.
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const uploadPolicies = {
   document_file: {
     directory: 'docs',
@@ -45,31 +43,11 @@ const uploadPolicies = {
   }
 };
 
-// Ensure Multer's fixed destinations exist before a request can write to them.
-Object.values(uploadPolicies).forEach(function (policy) {
-  fs.mkdirSync(path.join(uploadRoot, policy.directory), { recursive: true });
-});
-
-// Store only randomized names and retain the validated extension for static delivery.
-const storage = multer.diskStorage({
-  destination(req, file, callback) {
-    const policy = uploadPolicies[file.fieldname];
-    if (!policy) {
-      callback(new Error('Unexpected upload field.'));
-      return;
-    }
-    callback(null, path.join(uploadRoot, policy.directory));
-  },
-  filename(req, file, callback) {
-    callback(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`);
-  }
-});
-
-// Accept only the configured field, extension, and declared MIME type combinations.
+// Keep accepted file buffers in memory until the controller uploads them to Blob.
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: {
-    fileSize: 250 * 1024 * 1024,
+    fileSize: MAX_UPLOAD_BYTES,
     files: 3,
     fields: 20,
     parts: 24
@@ -98,6 +76,12 @@ function acceptPaperFiles(req, res, next) {
     { name: 'thumbnail_file', maxCount: 1 }
   ])(req, res, function (error) {
     if (!error) {
+      const totalBytes = Object.values(req.files || {}).flat()
+        .reduce((total, file) => total + file.size, 0);
+      if (totalBytes > MAX_UPLOAD_BYTES) {
+        res.status(413).json({ error: 'All uploaded files together must be 4 MB or smaller.' });
+        return;
+      }
       next();
       return;
     }
@@ -105,7 +89,7 @@ function acceptPaperFiles(req, res, next) {
     if (error instanceof multer.MulterError) {
       const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
       const message = error.code === 'LIMIT_FILE_SIZE'
-        ? 'Each uploaded file must be 250 MB or smaller.'
+        ? 'Each uploaded file must be 4 MB or smaller.'
         : 'The upload contains an invalid or unexpected file field.';
       res.status(status).json({ error: message });
       return;
@@ -130,16 +114,6 @@ function requireAuthenticatedUser(req, res, next) {
   next();
 }
 
-// Remove files Multer already stored when the following manual validator rejects metadata.
-function validateAndDiscardFiles(validator) {
-  return function (req, res, next) {
-    validator(req, res, next);
-    if (req.validationErrors && req.validationErrors.length > 0) {
-      paperController.discardUploadedFiles(req.files);
-    }
-  };
-}
-
 // Declare the full public URLs in one router so app.js can mount the papers feature once.
 const router = express.Router();
 router.get('/compose', paperController.showCompose);
@@ -147,7 +121,7 @@ router.post(
   '/papers',
   requireAuthenticatedUser,
   acceptPaperFiles,
-  validateAndDiscardFiles(validatePaperDeposit),
+  validatePaperDeposit,
   paperController.createPaper
 );
 router.get('/papers/:id', paperController.showPaper);
@@ -161,7 +135,7 @@ router.post(
   '/papers/:id/revise',
   requireAuthenticatedUser,
   acceptPaperFiles,
-  validateAndDiscardFiles(validatePaperRevision),
+  validatePaperRevision,
   paperController.revisePaper
 );
 

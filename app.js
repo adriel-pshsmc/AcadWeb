@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const session = require('express-session');
-const Database = require('better-sqlite3');
+const db = require('./db/client');
 const papersRouter = require('./routes/papers');
 const panelRouter = require('./routes/panel');
 const forumRouter = require('./routes/forum');
@@ -25,15 +25,18 @@ const {
   MATERIAL_CATEGORIES
 } = require('./config/taxonomy');
 
-// Open only the database created by db/init.js; fail with setup guidance rather
-// than silently creating a new empty database when initialization was skipped.
+// Validate the local archive before relying on its fallback client; cloud mode
+// is selected by db/client.js only when both real Turso credentials are present.
 const databasePath = path.join(__dirname, 'db', 'archive.db');
-if (!fs.existsSync(databasePath)) {
+const usesTurso = Boolean(
+  process.env.TURSO_DATABASE_URL &&
+  process.env.TURSO_AUTH_TOKEN &&
+  process.env.TURSO_DATABASE_URL !== 'libsql://your-db-name.turso.io' &&
+  process.env.TURSO_AUTH_TOKEN !== 'your_turso_auth_token_here'
+);
+if (!usesTurso && !fs.existsSync(databasePath)) {
   throw new Error('Database not found. Run `node db/init.js` before starting the app.');
 }
-
-const db = new Database(databasePath);
-db.pragma('foreign_keys = ON');
 
 // Production sessions require an explicit secret; local development receives
 // a fresh process-only secret so no credential is committed to source control.
@@ -49,14 +52,13 @@ if (!sessionSecret) {
   console.warn('SESSION_SECRET is unset; using a temporary local-development session secret.');
 }
 
-// Configure Express, EJS, and the shared SQLite connection for route modules.
+// Configure Express, EJS, and the shared asynchronous libSQL connection.
 const app = express();
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.locals.db = db;
 
-// Static assets and uploaded public archive files are served from their dedicated
-// directories; upload routes remain responsible for storage validation.
+// Serve public assets and legacy local uploads; new files are served from Blob URLs.
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
@@ -129,15 +131,24 @@ app.use((req, res) => {
   res.status(404).type('text/plain').send('Not found.');
 });
 
-// Bind on every network interface so browsers outside the loopback interface
-// can reach the server; PORT remains configurable and defaults to 3001.
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+// Centralize database/network failures from async route handlers without
+// exposing internal error details to public clients.
+app.use((error, req, res, next) => {
+  if (res.headersSent) {
+    return next(error);
+  }
+  console.error('Request could not be completed.', error);
+  return res.status(500).type('text/plain').send('The request could not be completed.');
 });
 
-// Export both the running Express application and its shared database connection.
-module.exports = {
-  app,
-  db
-};
+// Bind on every network interface so browsers outside the loopback interface
+// can reach the local server; Vercel imports the Express app without a listener.
+const PORT = process.env.PORT || 3001;
+if (require.main === module) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+}
+
+// Export the Express application for Vercel's native serverless adapter.
+module.exports = app;

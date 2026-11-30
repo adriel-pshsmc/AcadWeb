@@ -8,6 +8,12 @@
   <%# Shared navigation keeps detail pages consistent with the rest of the archive. %>
   <%- include('partials/navbar') %>
 
+  <%
+    const paperAssetUrl = (assetPath) => /^https:\/\//i.test(assetPath)
+      ? assetPath
+      : `/uploads/${assetPath}`;
+  %>
+
   <main class="section paper-detail-page">
     <div class="container">
       <%# The archive heading exposes public attribution only; anonymous identity is masked by SQL. %>
@@ -111,28 +117,28 @@
               <h2 id="paper-media-title" class="empire-card__heading">Manuscript &amp; Media</h2>
               <% if (paper.thumbnail_path) { %>
                 <img class="paper-thumbnail"
-                     src="/uploads/<%= paper.thumbnail_path %>"
+                     src="<%= paperAssetUrl(paper.thumbnail_path) %>"
                      alt="Thumbnail for <%= paper.title %>">
               <% } %>
 
               <% if (paper.file_path && /\.pdf$/i.test(paper.file_path)) { %>
                 <div class="paper-media-frame">
                   <iframe title="PDF manuscript for <%= paper.title %>"
-                          src="/uploads/<%= paper.file_path %>"
+                          src="<%= paperAssetUrl(paper.file_path) %>"
                           loading="lazy"></iframe>
                 </div>
               <% } else if (paper.file_path) { %>
-                <p><a class="button is-light" href="/uploads/<%= paper.file_path %>" download>Download document</a></p>
+                <p><a class="button is-light" href="<%= paperAssetUrl(paper.file_path) %>" download>Download document</a></p>
               <% } %>
 
               <% if (paper.media_path && paper.media_type && paper.media_type.startsWith('video/')) { %>
                 <video class="paper-media-player" controls preload="metadata">
-                  <source src="/uploads/<%= paper.media_path %>" type="<%= paper.media_type %>">
+                  <source src="<%= paperAssetUrl(paper.media_path) %>" type="<%= paper.media_type %>">
                   Your browser does not support embedded video.
                 </video>
               <% } else if (paper.media_path && paper.media_type && paper.media_type.startsWith('audio/')) { %>
                 <audio class="paper-media-player" controls preload="metadata">
-                  <source src="/uploads/<%= paper.media_path %>" type="<%= paper.media_type %>">
+                  <source src="<%= paperAssetUrl(paper.media_path) %>" type="<%= paper.media_type %>">
                   Your browser does not support embedded audio.
                 </audio>
               <% } %>
@@ -250,10 +256,10 @@
         <div class="empire-card">
           <h2 class="empire-card__heading">Citations &amp; Downloads</h2>
           <% if (paper.file_path) { %>
-            <p><a class="button is-light" href="/uploads/<%= paper.file_path %>" download>Download document</a></p>
+            <p><a class="button is-light" href="<%= paperAssetUrl(paper.file_path) %>" download>Download document</a></p>
           <% } %>
           <% if (paper.media_path) { %>
-            <p><a class="button is-light" href="/uploads/<%= paper.media_path %>" download>Download video/audio</a></p>
+            <p><a class="button is-light" href="<%= paperAssetUrl(paper.media_path) %>" download>Download video/audio</a></p>
           <% } %>
 
           <div class="citation-block">

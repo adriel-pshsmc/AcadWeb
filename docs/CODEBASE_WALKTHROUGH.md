@@ -73,7 +73,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Database reads and writes in the seed pipeline use parameterized libSQL `execute` calls; no request-provided values are accepted by this initializer.
 - Table checks constrain role, track, category, verdict, status, point ranges, rubric ranges, boolean flags, and valid comment target shape.
 - Sample author, reviewer, panelist, and comment identities are stored privately by foreign-key ID. Anonymous sample rows carry a public alias; public masking remains a responsibility of controllers/views and is not implemented by database initialization.
-- The seed data does not implement manual request validation, peer-review status transitions, or qualification decisions. Those remain application/controller responsibilities. `utils/pointsEngine.js` and runtime controllers continue to use synchronous `better-sqlite3`; this async refactor applies to initialization only.
+- The seed data does not implement manual request validation, peer-review status transitions, or qualification decisions. Those remain application/controller responsibilities. Runtime controllers and the points engine use asynchronous libSQL; uploads use Vercel Blob with local `/uploads/` fallback for legacy records.
 - Initialization recomputes demo standings after inserting qualified papers, verified helpful reviews, and the title catalog; maker points derive only from qualified materials, and proofreader points derive only from verified helpful reviews.
 
 ## Prompt 1.3 — Server Bootstrap and Manual Validation
@@ -111,7 +111,7 @@ This file defines constants only; it has no functions, request inputs, database 
 #### Governance/Guardrail Verification
 
 - All request checks use explicit manual `if/else` logic; no Joi, Zod, or other schema-validation package is used.
-- No SQL is executed by middleware. Controllers remain responsible for prepared statements, authentication/authorization, target existence, and persisted records.
+- No SQL is executed by middleware. Controllers remain responsible for parameterized database calls, authentication/authorization, target existence, and persisted records.
 - `validatePanelEvaluation` validates data shape only. The panel controller must still enforce the rubric average, peer-review consensus, and revision-request threshold before qualification.
 - The validators normalize anonymity choices but do not mask author fields in responses; public identity masking belongs to the controller/view output path.
 - Peer-review ownership, duplicate reviews, `panel_member` role checks, review-state transitions, and point/title calculations are not decided from untrusted form data here.
@@ -122,39 +122,39 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–28 | Strict mode, dotenv initialization, runtime dependencies, feature router imports, and taxonomy imports |
-| 30–37 | Database path check, `better-sqlite3` connection, and foreign-key activation |
-| 40–51 | Session-secret configuration; production requires a configured secret |
-| 53–57 | Express app creation, EJS setup, and shared `app.locals.db` |
-| 60–67 | Static public/upload directories and URL-encoded/JSON parsers |
-| 69–81 | `express-session` cookie and session middleware configuration |
-| 83–92 | Global `res.locals` branding, current user, and taxonomy values |
-| 93–102 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
-| 104–108 | `routeMounts` list for remaining paper placeholder paths |
-| 110–116 | Mount functional homepage, paper, panel, forum, auth, and profile routes |
-| 118–120 | Loop mounting remaining modular placeholders |
-| 123–125 | Exact `/` placeholder |
-| 128–130 | Catch-all 404 response |
-| 132–137 | `PORT` selection (default `3001`) and unconditional `app.listen(PORT, '0.0.0.0', ...)` startup |
-| 139–143 | `module.exports` — exposes the running Express app and SQLite connection |
+| 1–27 | Strict mode, dotenv initialization, runtime dependencies, libSQL client, feature router imports, and taxonomy imports |
+| 29–37 | Local database-path check; Turso mode skips the local-file requirement when real cloud credentials are configured |
+| 40–53 | Session-secret configuration; production requires a configured secret |
+| 55–59 | Express/EJS setup and shared asynchronous `app.locals.db` |
+| 63–68 | Static assets and URL-encoded/JSON request parsing |
+| 70–83 | `express-session` cookie and session middleware configuration |
+| 85–94 | Global `res.locals` branding, current user, and taxonomy values |
+| 97–105 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
+| 109–112 | `routeMounts` list for remaining paper placeholder paths |
+| 114–120 | Mount functional homepage, paper, panel, forum, auth, and profile routes |
+| 122–124 | Loop mounting remaining modular placeholders |
+| 127–129 | Exact `/` placeholder |
+| 132–134 | Catch-all 404 response |
+| 137–143 | Central async error handler; sends a generic 500 response without leaking database/network details |
+| 147–153 | Local-only listener guarded by `require.main === module` |
+| 155 | `module.exports = app` — exports Express for Vercel's native serverless adapter |
 
 #### Purpose & Data Flow
 
-- `app.js` opens the database initialized by `db/init.js` and fails with setup guidance if the database file is absent.
+- `app.js` shares the configured `@libsql/client` instance from `db/client.js`; local startup requires the initialized archive file, while Turso mode uses configured cloud credentials.
 - Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
 - Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
 - `routes/papers.js` provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers; panel, forum, auth, and scholar-profile routers are mounted at `/panel`, `/forum`, `/auth`, and `/scholar`. Only unhandled paper paths still reach a placeholder.
-- `app.locals.db` exposes the single SQLite connection to route modules. The app binds on `0.0.0.0` using `PORT` or `3001`, including when the module is required.
+- `app.locals.db` exposes one asynchronous libSQL client to route modules. Direct local execution binds on `0.0.0.0` using `PORT` or `3001`; Vercel imports the exported Express app without opening a listener.
 
 #### Governance/Guardrail Verification
 
-- SQLite foreign-key enforcement is enabled on the application connection.
-- Startup fails explicitly if `db/archive.db` is absent or cannot be opened; the existing database was verified with `integrity_check`, `foreign_key_check`, and all required tables.
-- The listener is not hidden behind a `require.main` condition, and binding to `0.0.0.0` makes the configured port reachable beyond loopback interfaces.
+- Local startup fails explicitly if `db/archive.db` is absent; the initializer enables foreign-key enforcement and verifies foreign-key integrity before committing schema/seed changes.
+- The local listener is guarded by `require.main === module`; Vercel receives the unstarted Express app through `module.exports`.
 - `dotenv` loads local `.env` values before runtime dependencies are initialized; Vercel-provided environment variables remain available through `process.env`.
 - Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
-- Paper lifecycle, forum, panel, auth, and profile routes use session identity and controller checks; remaining placeholders do not perform writes, and unknown paths return 404.
+- Paper lifecycle, forum, panel, auth, and profile routes use session identity and controller checks; async database/network failures flow to the central Express error handler, remaining placeholders do not perform writes, and unknown paths return 404.
 - Uploads are stored under the three configured directories with randomized names and constrained file fields/types. Panel qualification and point awards remain outside this controller.
 - No session identity is rendered directly by this bootstrap beyond the `currentUser` local. Anonymous masking remains an output-layer responsibility, including the public-record sanitizer used by paper and forum detail controllers.
 
@@ -166,7 +166,7 @@ This file defines constants only; it has no functions, request inputs, database 
 |---|---|
 | `package.json` 1–21 | Defines `npm run dev`, `npm run init-db`, cloud adapter dependencies, and a patched transitive Zod version |
 | `package-lock.json` 1–1712 | Pins the resolved npm dependency tree for repeatable installation; no functions |
-| `.gitignore` 1–7 | Excludes installed dependencies, local environment files, and `db/archive.db` |
+| `.gitignore` 1–8 | Excludes installed dependencies, local environment files, the mutable archive, and SQLite sidecars |
 | `.env.example` 1–5 | Safe-to-commit local environment template with placeholder values |
 | `.env` 1–5 | Local environment values; ignored by Git and currently contains placeholders |
 
@@ -176,7 +176,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - `dotenv` reads `.env` for local runs. `.env.example` documents the five required variable names and placeholder values; replace placeholders locally only.
 - `npm run dev` starts `app.js`, which listens on `PORT` or defaults to port `3001`.
 - `npm run init-db` runs the async libSQL initializer. It selects Turso when both non-placeholder cloud credentials are configured and otherwise creates/updates the local `db/archive.db`.
-- `.env`, `.env.local`, and `/db/archive.db` are ignored; `.env.example` remains available to copy when setting up a new environment.
+- `.env`, `.env.local`, `/db/archive.db`, and its `-wal`/`-shm`/journal sidecars are ignored; `.env.example` remains available to copy when setting up a new environment.
 - `node_modules/` is generated from those manifests and is not source-controlled.
 
 #### Governance/Guardrail Verification
@@ -211,7 +211,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - The client does not accept request-supplied URLs or tokens; it reads only process environment configuration.
 - No real cloud credentials are stored in the repository. Local env files and the mutable SQLite archive remain ignored by Git.
-- The new client is an adapter only: existing controllers and `app.js` still use synchronous `better-sqlite3`, and upload routes still use local Multer storage. Migrating those consumers to async libSQL and Vercel Blob is a separate deployment step.
+- `app.js`, all controllers, and the points engine share this asynchronous libSQL client. Paper files are stored in Vercel Blob; local `/uploads/` static serving remains only for legacy relative paths.
 
 ### `vercel.json`
 
@@ -231,7 +231,7 @@ This file defines constants only; it has no functions, request inputs, database 
 #### Governance/Guardrail Verification
 
 - Route patterns cover the existing `public/css` and `public/js` directories without changing templates or styles.
-- This routing configuration does not migrate local uploads or the existing synchronous SQLite consumers to cloud services.
+- Runtime controllers use async libSQL and upload files to Vercel Blob; multipart uploads are capped to fit the serverless request payload limit.
 
 ## Prompt 2.1 — Empire Journal Theme
 
@@ -471,27 +471,24 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Route / middleware block |
 |---|---|
-| 1–15 | Imports Multer, validation middleware, and paper controller |
-| 17–49 | Fixed upload root and allowed document/media/thumbnail MIME-extension pairs |
-| 52–59 | Create `uploads/docs/`, `uploads/media/`, and `uploads/thumbnails/` |
-| 62–75 | `multer.diskStorage` — stores UUID filenames in the field-specific directory |
-| 78–91 | Multer file/field limits and upload-type filtering |
-| 94–121 | `acceptPaperFiles(req, res, next)` — accepts known fields and returns controlled upload errors |
-| 124–131 | `requireAuthenticatedUser(req, res, next)` — requires an integer user id in the session |
-| 134–142 | `validateAndDiscardFiles(validator)` — cleans newly stored files when metadata validation fails |
-| 145–167 | GET `/compose`, POST `/papers`, GET `/papers/:id`, peer-review POST, and revision POST |
-| 169 | Router export |
+| 1–12 | Imports Multer, manual validators, and paper controller |
+| 14–44 | Allowed document/media/thumbnail MIME-extension pairs and 4 MiB request cap |
+| 47–69 | `multer.memoryStorage()` and field, size, count, and type limits |
+| 72–104 | `acceptPaperFiles(req, res, next)` — accepts known fields, enforces aggregate size, and reports upload errors |
+| 107–115 | `requireAuthenticatedUser(req, res, next)` — requires an integer user id in the session |
+| 118–141 | GET `/compose`, POST `/papers`, GET `/papers/:id`, peer-review POST, and revision POST |
+| 143 | Router export |
 
 #### Purpose & Data Flow
 
 - The router is mounted before the remaining route placeholders by `app.js`; it handles the public compose/detail views and all three write endpoints.
-- Multer writes randomized filenames to fixed server-side folders. It accepts only the expected form fields and configured extension/MIME combinations, with a 250 MB per-file cap.
-- Authentication runs before any multipart parsing for deposits, reviews, and revisions. Manual validators run after Multer has populated `req.body`; rejected metadata triggers removal of the uploaded files.
+- Multer holds accepted file buffers in memory; no upload directories are created or written. It accepts only the expected fields and configured extension/MIME combinations and caps both each file and the combined files at 4 MiB to fit serverless request limits.
+- Authentication runs before multipart parsing for deposits and revisions. Manual validators run after Multer populates `req.body`; rejected metadata never reaches Blob storage.
 - Deposit/revision forms use `multipart/form-data`; peer reviews use the normal URL-encoded form parser from `app.js`.
 
 #### Governance/Guardrail Verification
 
-- No client filename is used as a storage path; the extension is retained only after allow-list validation and the basename is generated by `crypto.randomUUID()`.
+- The controller generates opaque Blob object names from a UUID and the allow-listed extension; the client filename is never used as a storage path.
 - The request field, extension, MIME type, file count, part count, and size are constrained before the controller receives files.
 - Only authentication is route-wide; author ownership is checked against the database in the revision controller, including for anonymous papers.
 - Uploading does not itself qualify a paper or award points.
@@ -502,35 +499,34 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–14 | Core imports, standing-engine and anonymity dependencies, upload root, and statement cache |
-| 17–107 | `prepareStatements(db)` — static parameterized paper/review/panel/revision SQL |
-| 108–115 | `getStatements(db)` — caches prepared statements per database connection |
-| 116–134 | `discardUploadedFiles(files)` — removes files from rejected/failed requests |
-| 135–156 | `removeStoredFile(relativePath)` — prevents cleanup paths escaping `uploads/` |
-| 157–165 | `getDatabase(req)` — resolves the shared SQLite connection |
-| 166–175 | `readPaperId(req, res)` — validates route IDs |
-| 176–188 | `getUploadReference(req, fieldName, directory)` — creates relative file references |
-| 189–202 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
-| 203–207 | `showCompose(req, res)` — renders the deposit form |
-| 208–253 | `createPaper(req, res)` — inserts a pending-panel paper and cleans files on failure |
-| 254–295 | `showPaper(req, res)` — computes author permissions, then sanitizes anonymous paper/review records before rendering |
-| 296–355 | `submitPeerReview(req, res)` — inserts one review per user/paper, applies peer thresholds, and recalculates author standing when qualification is suspended |
-| 356–430 | `revisePaper(req, res)` — enforces author/status checks, replaces files/text, and resets review status |
-| 431–438 | Exported controller handlers and upload cleanup |
+| 1–11 | Crypto, path, Vercel Blob, standing-engine, and anonymity imports |
+| 14–22 | `discardUploadedBlobs(blobUrls)` — removes new Blob objects after a failed save |
+| 25–46 | `removeStoredBlob(blobUrl)` — deletes replaced URLs only from the public Vercel Blob host |
+| 49–55 | `getDatabase(req)` — resolves the shared async libSQL connection |
+| 58–65 | `readPaperId(req, res)` — validates route IDs |
+| 68–89 | `getUploadReference(req, fieldName, directory, uploadedBlobUrls)` — uploads a memory buffer with `put()` and returns its public URL |
+| 92–94 | `hasUploadedFile(req, fieldName)` — detects buffers before upload |
+| 97–108 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
+| 111–113 | `showCompose(req, res)` — renders the deposit form |
+| 116–176 | `createPaper(req, res, next)` — uploads file buffers, saves returned Blob URLs, then inserts the pending paper |
+| 179–285 | `showPaper(req, res, next)` — loads metadata/reviews/evaluations and sanitizes anonymous records before rendering |
+| 288–373 | `submitPeerReview(req, res, next)` — writes one review per user/paper, applies peer thresholds, and recalculates standing inside the write transaction |
+| 376–475 | `revisePaper(req, res, next)` — enforces author/status checks, uploads replacements, updates URLs, and resets review status |
+| 478–485 | Exported controller handlers |
 
 #### Purpose & Data Flow
 
-- All SQL is prepared once per SQLite connection and binds request/session values. Deposit inserts `review_status = 'pending_panel'` and links `author_id` privately; anonymity changes only the public alias.
-- Peer-review creation rejects the paper author and duplicate reviewers. A transaction counts verdicts and marks `needs_revision` when requests are at least two or exceed positive verdicts.
+- Every database operation uses asynchronous parameterized `db.execute({ sql, args })` calls. `put(filename, file.buffer, { access: 'public' })` uploads each supplied document/media/thumbnail; the returned `url` is stored directly in the corresponding paper path column. Deposit inserts `review_status = 'pending_panel'` and links `author_id` privately.
+- Peer-review creation rejects the paper author and duplicate reviewers. A libSQL write transaction counts verdicts and marks `needs_revision` when requests are at least two or exceed positive verdicts.
 - Revisions require the exact original `author_id` and `needs_revision` state. A revised manuscript or document/media file is required; the update increments `revision_count`, clears panel notes, and returns status to `pending_panel`.
 - Public paper and review queries select `CASE`-masked author labels and omit usernames for anonymous users. `showPaper` computes ownership before passing records through `sanitizePublicAuthor`, so the view receives no private author IDs for anonymous records.
-- Replacement files are removed only after the new database references are saved; failed request uploads are cleaned from their generated paths.
+- Replaced Blob objects are deleted only after new database references are saved; newly created Blob objects are deleted if a later upload or database write fails. Database and Blob failures call `next(error)` and use the central Express error handler.
 
 #### Governance/Guardrail Verification
 
 - Peer-review rubric/verdict values are validated before persistence. No client-supplied status, author id, point value, or qualification field is trusted.
 - Anonymous uploads/reviews preserve the private foreign-key identity while their public display name is the generated alias.
-- This controller does not calculate points directly; it invokes the shared standing engine when peer consensus suspends a previously qualified paper.
+- This controller does not calculate points directly; it invokes the async shared standing engine on the active transaction when peer consensus suspends a previously qualified paper.
 - BibTeX/APA and user-authored text are rendered through escaped EJS output. The controller does not emit user Markdown as HTML.
 - The schema permits one peer review per user per paper; duplicate review attempts return HTTP 409.
 
@@ -554,7 +550,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - The view displays paper metadata and the controller-computed public attribution. It never outputs an anonymous author's username.
 - Tab buttons target matching `.tab-panel` IDs; shared `app-client.js` applies ARIA tab behavior and citation-copy feedback.
 - The `needs_revision` banner distinguishes peer-requested revisions from panel requests. Only `canRevise`, computed by comparing the private session id to `paper.author_id`, reveals the re-upload drawer.
-- PDF files embed in an iframe; audio/video use native controls and all uploaded documents/media have download links.
+- Blob URLs are used directly for thumbnails, PDF embeds, audio/video sources, and download links. Legacy local relative paths continue to resolve through `/uploads/` during development.
 
 #### Governance/Guardrail Verification
 
@@ -576,22 +572,20 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–6 | Taxonomy weight import, fixed proofreader award, and per-database statement cache |
-| 9–39 | `prepareStatements(db)` — prepared source-count, title-threshold, and user-update statements |
-| 42–47 | `getStatements(db)` — reuses prepared statements for one SQLite connection |
-| 50–97 | `recalculateUserStanding(db, userId)` — transactionally recomputes both point totals and current titles |
-| 100–102 | `module.exports` — exports the recalculation function |
+| 1–6 | Canonical category weights and fixed proofreader award |
+| 8–119 | `recalculateUserStanding(db, userId, activeTransaction)` — asynchronously recomputes both point totals/titles, using an existing transaction when supplied |
+| 121–124 | `module.exports` — exports the recalculation function |
 
 #### Purpose & Data Flow
 
 - Maker points are recomputed by counting the user's `qualified` papers by category and applying the canonical 15/25/10 weights from `MATERIAL_CATEGORIES`.
 - Proofreader points are recomputed as two points for every peer review with `is_helpful_verified = 1`.
 - The highest eligible maker and proofreader thresholds are selected separately from `titles_catalog`; absent thresholds store a `NULL` current title.
-- The engine updates both ladders in one SQLite transaction and returns the recalculated totals/titles. Repeating it is idempotent and cannot double-award points.
+- Parameterized `db.execute({ sql, args })` queries derive both ladders from persisted source rows. The engine owns a write transaction by default or participates in its caller's active transaction, then returns recalculated totals/titles; repeating it is idempotent.
 
 #### Governance/Guardrail Verification
 
-- All source queries and updates are prepared statements with bound user IDs.
+- All source queries and updates are asynchronous parameterized libSQL calls with bound user IDs.
 - Invalid database handles and user IDs throw; a missing user or unknown qualified category also fails explicitly.
 - Point totals derive from persisted qualification/review rows, not request-provided values. No new points are granted for pending or revision-requested papers.
 
@@ -610,7 +604,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - The router applies the panel-member gate before rendering or evaluating any panel route.
 - Evaluation requests use the existing manual validator before entering the controller; no client-supplied status or points are accepted.
-- The existing `/auth` area remains a placeholder; a future login flow must populate `req.session.user` before committee members can use this router.
+- The `/auth` routes populate `req.session.user`; panel access still requires a persisted `panel_member` role and a successful database role check.
 
 #### Governance/Guardrail Verification
 
@@ -623,16 +617,14 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–15 | Standing-engine import, supported committee tags, and statement cache |
-| 18–97 | `prepareStatements(db)` — prepared role, pending-docket, consensus, evaluation-upsert, and status SQL |
-| 100–105 | `getStatements(db)` — per-database statement cache |
-| 108–116 | `getAllowedOrgTags(orgTags)` — filters persisted tags against the supported committee groups |
-| 119–127 | `getDatabase(req, res)` — resolves the shared SQLite connection |
-| 130–158 | `requirePanelMember(req, res, next)` — validates session and persisted role, then loads assigned tags |
-| 161–171 | `getControllerPanelMember(req, res)` — repeats the controller-level authorization check |
-| 174–198 | `showDocket(req, res)` — loads pending papers, masked attribution, rubric state, and consensus counts |
-| 201–311 | `submitEvaluation(req, res)` — validates paper state, organization membership, rubric/consensus gates, and transactionally saves status/evaluation/standing |
-| 314–319 | Exports route middleware, handlers, and supported organization tags |
+| 1–14 | Async standing-engine import and supported committee tags |
+| 17–23 | `getDatabase(req)` — resolves the shared libSQL connection |
+| 26–35 | `getAllowedOrgTags(orgTags)` — filters persisted tags against supported committee groups |
+| 37–64 | `requirePanelMember(req, res, next)` — validates session and persisted role, then loads assigned tags |
+| 67–77 | `getControllerPanelMember(req, res)` — repeats the controller-level authorization check |
+| 80–135 | `showDocket(req, res, next)` — asynchronously loads pending papers, masked attribution, rubric state, and consensus counts |
+| 138–277 | `submitEvaluation(req, res, next)` — validates state, organization membership, rubric/consensus gates, and transactionally saves status/evaluation/standing |
+| 280–287 | Exports route middleware, handlers, and supported organization tags |
 
 #### Purpose & Data Flow
 
@@ -640,14 +632,15 @@ This file defines constants only; it has no functions, request inputs, database 
 - Committee organization choices are restricted to the member's stored, allow-listed `org_tags`; unsupported or unassigned tags are rejected.
 - A `qualified` decision requires a rubric average of at least 4.0, at least one positive peer review, more positive than revision-requesting reviews, and fewer than two revision requests.
 - `needs_revision` decisions require remarks but do not require positive consensus. Either accepted decision updates the paper and upserts that panelist's rubric evaluation.
-- Qualification status, evaluation history, and the author's recalculated standing commit in one transaction. A paper that leaves `pending_panel` cannot be evaluated again until its workflow returns it to that state.
+- Qualification status, evaluation history, and the author's recalculated standing commit in one asynchronous libSQL write transaction. A paper that leaves `pending_panel` cannot be evaluated again until its workflow returns to that state.
 
 #### Governance/Guardrail Verification
 
 - Session role checks are repeated against the database so a stale/forged `panel_member` session cannot reach committee operations.
 - Anonymous author labels are selected with `CASE`; the docket query does not expose private author IDs/usernames.
-- All dynamic SQL values are bindings. Rubric bounds and decision values are manually validated before the controller; average, review consensus, paper state, and assigned-tag membership are checked server-side.
-- The `panel_evaluations` uniqueness constraint is handled with a prepared upsert for a panelist's existing evaluation.
+- All dynamic SQL values are passed through `args`. Rubric bounds and decision values are manually validated before the controller; average, review consensus, paper state, and assigned-tag membership are checked server-side.
+- The `panel_evaluations` uniqueness constraint is handled with a parameterized upsert for a panelist's existing evaluation.
+- Database/network errors are forwarded with `next(error)` to the central Express error handler.
 - Browser sliders update only their adjacent visible outputs; the server remains authoritative for every score and qualification gate.
 
 ### `views/panel-docket.ejs`
@@ -695,26 +688,24 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Constant / signature |
 |---|---|
-| 1–21 | Canonical taxonomy imports, filter definitions, and bound academic-discipline values |
-| 24–81 | `prepareStatements(db)` — prepared paper and active-thread search statements |
-| 84–89 | `getStatements(db)` — per-database prepared-statement cache |
-| 92–94 | `escapeLikeTerm(term)` — escapes SQLite `LIKE` wildcard characters |
-| 97–132 | `readHomeFilters(req, res)` — validates filter, query length, and canonical discipline |
-| 135–196 | `showHome(req, res)` — queries, classifies, merges, and renders the live feed |
-| 198–200 | `module.exports` — exports the homepage handler |
+| 1–16 | Canonical taxonomy imports, filter definitions, and academic-discipline placeholders |
+| 19–21 | `escapeLikeTerm(term)` — escapes `LIKE` wildcard characters |
+| 24–59 | `readHomeFilters(req, res)` — validates filter, query length, and canonical discipline |
+| 62–176 | `showHome(req, res, next)` — executes async search queries, classifies, merges, and renders the live feed |
+| 179–181 | `module.exports` — exports the homepage handler |
 
 #### Purpose & Data Flow
 
 - `readHomeFilters` accepts the supported all/academic/Olympiad/needs-review filters and limits search input to 200 characters. Unknown disciplines return HTTP 400 rather than entering the query.
-- `prepareStatements` uses fixed `better-sqlite3` prepared statements for papers and unsolved threads. User-provided search values are bound parameters, and escaped `LIKE` patterns preserve literal search behavior.
-- `showHome` obtains the shared SQLite connection, queries papers and (except for needs-review-only) active threads, assigns category labels and awarded/potential maker points, sorts both result sets newest-first, and renders `views/index.ejs`.
+- `showHome` uses asynchronous parameterized `db.execute({ sql, args })` queries for papers and (except for needs-review-only) active threads. Escaped `LIKE` patterns preserve literal search behavior.
+- `showHome` obtains the shared libSQL connection, assigns category labels and awarded/potential maker points, merges/sorts both result sets newest-first, and renders `views/index.ejs`.
 - Paper and thread queries choose public author attribution in SQL; anonymous records expose their alias rather than a username. Only canonical taxonomy choices are used to classify threads.
 
 #### Governance/Guardrail Verification
 
-- The homepage is server-rendered with EJS and uses prepared statements; no client-side framework or schema-validation library is introduced.
+- The homepage is server-rendered with EJS and uses parameterized libSQL queries; no client-side framework or schema-validation library is introduced.
 - Pending papers show potential points only; maker points are displayed as awarded only for qualified deposits.
-- Invalid filters, oversized terms, invalid disciplines, absent database configuration, and query failures have explicit HTTP responses; database errors are logged.
+- Invalid filters, oversized terms, and invalid disciplines return HTTP 400. Async query errors are forwarded to Express error handling.
 
 ### `controllers/forumController.js`
 
@@ -722,34 +713,32 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Constant / signature |
 |---|---|
-| 1–10 | Canonical discipline imports, alias/anonymizer helpers, and statement cache |
-| 13–103 | `prepareStatements(db)` — prepared directory, thread, comment, creation, and solution SQL |
-| 105–111 | `getStatements(db)` — per-database prepared-statement cache |
-| 113–117 | `escapeLikeTerm(term)` — escapes search wildcard characters |
-| 118–149 | `readForumFilters(req, res)` — validates forum search and canonical discipline |
-| 150–160 | `getDatabase(req, res)` — resolves the shared SQLite connection with explicit failure handling |
-| 161–169 | `requireAuthenticatedUser(req, res, next)` — guards contributions using the session user |
-| 170–185 | `readRouteId(req, res, fieldName)` — validates positive safe integer route IDs |
-| 186–213 | `showForum(req, res)` — renders categorized boards and matching threads |
-| 214–237 | `createThread(req, res)` — saves validated text-only threads and private authorship |
-| 238–271 | `showThread(req, res)` — checks owner permission, then sanitizes anonymous thread/comment records |
-| 272–304 | `createComment(req, res)` — saves replies with private authorship and optional anonymity |
-| 305–358 | `markVerifiedSolution(req, res)` — transactionally verifies one solution for the thread author |
-| 359–366 | `module.exports` — exports handlers and authentication middleware |
+| 1–11 | Canonical discipline imports, alias/anonymizer helpers, and query placeholders |
+| 14–17 | `escapeLikeTerm(term)` — escapes search wildcard characters |
+| 19–48 | `readForumFilters(req, res)` — validates forum search and canonical discipline |
+| 51–57 | `getDatabase(req)` — resolves the shared asynchronous libSQL connection |
+| 60–66 | `requireAuthenticatedUser(req, res, next)` — guards contributions using the session user |
+| 69–82 | `readRouteId(req, res, fieldName)` — validates positive safe integer route IDs |
+| 85–136 | `showForum(req, res, next)` — asynchronously renders categorized boards and matching threads |
+| 139–162 | `createThread(req, res, next)` — saves validated text-only threads and private authorship |
+| 165–224 | `showThread(req, res, next)` — checks owner permission, then sanitizes anonymous thread/comment records |
+| 227–262 | `createComment(req, res, next)` — saves replies with private authorship and optional anonymity |
+| 265–324 | `markVerifiedSolution(req, res, next)` — transactionally verifies one solution for the thread author |
+| 327–334 | `module.exports` — exports handlers and authentication middleware |
 
 #### Purpose & Data Flow
 
-- Directory requests are manually validated and use prepared SQL with exact discipline matching and literal text-search semantics. The EJS view receives the canonical taxonomies from `res.locals`.
+- Directory requests are manually validated and use asynchronous parameterized SQL with exact discipline matching and literal text-search semantics. The EJS view receives canonical taxonomies from `res.locals`.
 - Thread and comment writes use the authenticated session's `user.id`; the request body cannot choose an author ID. Anonymous aliases are generated server-side while the real author IDs remain available for moderation and ownership.
 - Thread and comment reads select a masked public author name and omit public usernames for anonymous content. `showThread` computes solution-marking permission from the private owner ID first, then sanitizes anonymous records before passing them to EJS.
-- Solution marking runs in one SQLite transaction: it checks thread ownership and comment membership, clears any prior verified solution, marks the selected comment, and sets the thread's solved flag.
+- Solution marking runs in one libSQL write transaction: it checks thread ownership and comment membership, clears any prior verified solution, marks the selected comment, and sets the thread's solved flag.
 - `createAnonymousAlias()` in `utils/anonymous.js` (lines 1–14) generates the shared `Anonymous Scholar #XXXX` display format using a cryptographically generated four-digit value; it does not store or expose private identity.
 
 #### Governance/Guardrail Verification
 
 - Contributions require a valid session user. The thread author alone can mark a verified solution, and the controller repeats ownership checks even though the UI hides the action from other users.
 - Thread and comment targets are validated before database access; discipline values must match the academic or Olympiad taxonomy.
-- Fixed SQL is prepared once per database connection, and request values are supplied as bindings. Database and transaction failures are logged and surfaced as explicit error responses.
+- Request values are supplied through `args`; async database/transaction errors are forwarded to the central Express error handler.
 - Forum content is standalone and has no upload fields; the existing schema links comments directly to threads without claiming nested-reply support.
 
 ### `routes/forum.js`
@@ -767,7 +756,7 @@ This file defines constants only; it has no functions, request inputs, database 
 #### Purpose & Data Flow
 
 - Public reads are separated from authenticated contribution actions. POST routes pass through the session-user guard and `validateThreadOrComment` before controller writes.
-- The route module contains no SQL; prepared database work and resource-ownership checks stay in the controller.
+- The route module contains no SQL; parameterized database work and resource-ownership checks stay in the controller.
 
 #### Governance/Guardrail Verification
 
@@ -823,12 +812,12 @@ This file defines constants only; it has no functions, request inputs, database 
 |---|---|
 | `app.js` 13–18 | Imports the feature routers and homepage controller |
 | `app.js` 110–115 | Mounts the functional homepage, paper, panel, forum, auth, and profile routes |
-| `controllers/paperController.js` 9, 242, 329 | Imports and reuses `createAnonymousAlias()` for anonymous paper deposits and revisions |
-| `controllers/forumController.js` 8, 228, 295 | Reuses the same alias generator for anonymous threads and comments |
+| `controllers/paperController.js` 8, 148, 318 | Imports and reuses `createAnonymousAlias()` for anonymous paper deposits and reviews |
+| `controllers/forumController.js` 8, 155, 255 | Reuses the same alias generator for anonymous threads and comments |
 
 #### Purpose & Data Flow
 
-- `app.js` routes `/` to `homeController.showHome` and mounts `forumRouter` at `/forum`; existing global locals and the SQLite connection remain the shared view/controller inputs.
+- `app.js` routes `/` to `homeController.showHome` and mounts `forumRouter` at `/forum`; global locals and the asynchronous libSQL client are shared controller inputs.
 - Paper deposits and revisions now use the same anonymous-alias generator as threads and comments, keeping the public alias format consistent.
 
 #### Governance/Guardrail Verification
@@ -864,7 +853,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Governance/Guardrail Verification
 
-- Sanitization does not mutate database result objects, and checks the exact SQLite numeric flag `is_anonymous === 1`.
+- Sanitization does not mutate database result objects, and checks the numeric database flag `is_anonymous === 1`.
 - Owner permissions are computed from the unsanitized private ID before the public record is sent to EJS.
 
 ### `controllers/authController.js`
@@ -873,38 +862,36 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–18 | Node crypto import, allow-listed org tags, password-hash size, and statement cache |
-| 20–52 | `prepareStatements(db)` — fixed user lookup, duplicate checks, insert, and profile retrieval SQL |
-| 54–59 | `getStatements(db)` — prepared-statement cache per SQLite connection |
-| 62–64 | `isFormObject(body)` — guards manual form validation against non-object input |
-| 67–94 | `validateLoginInput(body)` — manually validates account identifier and password |
-| 97–191 | `validateRegistrationInput(body)` — validates profile fields, batch year, optional affiliation/tags, and password confirmation |
-| 194–198 | `hashPassword(password)` — stores a random-salt Node `scryptSync` hash |
-| 201–216 | `verifyPassword(password, passwordHash)` — checks stored hash format and compares derived keys with `timingSafeEqual` |
-| 219–227 | `getDatabase(req, res)` — resolves the shared DB and returns an explicit setup error |
-| 230–237 | `renderAuthPage(res, mode, values, errors, statusCode)` — renders login/register validation state |
-| 240–261 | `establishSession(req, res, user)` — regenerates and saves the authenticated session |
-| 264–266 | `showLogin(req, res)` — renders the login form |
-| 269–296 | `login(req, res)` — checks username/email and verifies the password hash |
-| 299–308 | `showRegister(req, res)` — renders registration with supported organization choices |
-| 311–368 | `register(req, res)` — validates, checks uniqueness transactionally, and creates a scholar account |
-| 371–378 | `clearSessionCookie(res)` — expires the configured cookie using matching attributes |
-| 381–395 | `logout(req, res)` — destroys the session and redirects to the archive |
-| 398–404 | `module.exports` — exports only public route handlers |
+| 1–17 | Node crypto import, allow-listed org tags, and password-hash size |
+| 19–22 | `isFormObject(body)` — guards manual form validation against non-object input |
+| 24–52 | `validateLoginInput(body)` — manually validates account identifier and password |
+| 54–148 | `validateRegistrationInput(body)` — validates profile fields, batch year, optional affiliation/tags, and password confirmation |
+| 151–156 | `hashPassword(password)` — stores a random-salt Node `scryptSync` hash |
+| 158–172 | `verifyPassword(password, passwordHash)` — checks stored hash format and compares derived keys with `timingSafeEqual` |
+| 176–182 | `getDatabase(req)` — resolves the shared asynchronous libSQL connection |
+| 185–192 | `renderAuthPage(res, mode, values, errors, statusCode)` — renders login/register validation state |
+| 195–211 | `establishSession(req, res, user)` — asynchronously regenerates and saves the authenticated session |
+| 213–216 | `showLogin(req, res)` — renders the login form |
+| 218–251 | `login(req, res, next)` — queries username/email and verifies the password hash |
+| 254–263 | `showRegister(req, res)` — renders registration with supported organization choices |
+| 266–347 | `register(req, res, next)` — validates, checks uniqueness transactionally, and creates a scholar account |
+| 350–358 | `clearSessionCookie(res)` — expires the configured cookie using matching attributes |
+| 360–375 | `logout(req, res, next)` — asynchronously destroys the session and redirects |
+| 378–386 | `module.exports` — exports only public route handlers |
 
 #### Purpose & Data Flow
 
-- Login accepts username or email and queries users with prepared, case-insensitive SQL. Invalid credentials receive one generic message; nullable seed-account hashes cannot authenticate.
-- Registration stores normalized usernames/emails, numeric `batch_year`, optional affiliation, and allow-listed comma-separated `org_tags`. A prepared insert hard-codes `role = 'scholar'`; submitted role fields are ignored.
+- Login accepts username or email and queries users with parameterized, case-insensitive libSQL. Invalid credentials receive one generic message; nullable seed-account hashes cannot authenticate.
+- Registration stores normalized usernames/emails, numeric `batch_year`, optional affiliation, and allow-listed comma-separated `org_tags`. A parameterized insert hard-codes `role = 'scholar'`; submitted role fields are ignored.
 - Each password receives an independent random salt. The stored form is `scrypt$<salt-hex>$<derived-key-hex>`; login validates its shape, derives a same-length key, then uses a constant-time comparison.
 - Successful login and registration regenerate the session ID before adding only `{ id, username, display_name, role }` to `req.session.user`. Logout destroys server-side session state and clears `archive.sid`.
 
 #### Governance/Guardrail Verification
 
 - All form validation is manual `if/else` logic with explicit length, format, range, and allow-list checks. No external validation package is used.
-- User SQL is prepared and bound. Username/email uniqueness is checked inside a transaction, and SQLite unique conflicts are handled as duplicate registration rather than an unhandled server error.
+- User SQL uses `db.execute({ sql, args })`. Username/email uniqueness is checked inside a write transaction, and unique conflicts return the duplicate-registration response.
 - Registration cannot select `panel_member`; optional organization tags are descriptive and do not grant panel access. Existing panel authorization still checks persisted role.
-- Database, session-regeneration, session-save, and session-destroy errors are logged and surfaced as explicit HTTP errors.
+- Database and session errors are forwarded with `next(error)` to the central Express error handler.
 
 ### `routes/auth.js`
 
@@ -955,14 +942,14 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File / lines | Integration |
 |---|---|
-| `app.js` 15 | Imports the auth router |
-| `app.js` 103–115 | Keeps `/auth` out of placeholders and mounts the functional router before remaining placeholders |
-| `controllers/paperController.js` 10, 254–295 | Applies public author sanitization after calculating paper ownership |
-| `controllers/forumController.js` 9, 238–271 | Applies public author sanitization after calculating solution-marking permission |
+| `app.js` 16 | Imports the auth router |
+| `app.js` 114–120 | Mounts functional homepage, paper, panel, forum, auth, and profile routes |
+| `controllers/paperController.js` 8, 160–266 | Applies public author sanitization after calculating paper ownership |
+| `controllers/forumController.js` 8, 165–224 | Applies public author sanitization after calculating solution-marking permission |
 
 #### Purpose & Data Flow
 
-- The existing `express-session` middleware remains the session provider; auth routes populate `req.session.user`, which existing navbar, paper, forum, and panel authorization logic already consumes.
+- The existing `express-session` middleware remains the session provider; auth routes populate `req.session.user`, which navbar, paper, forum, and panel authorization logic consumes.
 - Public detail controllers retain raw IDs only long enough to make authorization decisions. Anonymous paper, review, thread, and comment records are then copied and stripped before rendering.
 
 #### Governance/Guardrail Verification
@@ -984,22 +971,20 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–13 | Taxonomy import, allow-listed panel tags, and per-database statement cache |
-| 16–55 | `prepareStatements(db)` — prepared profile, qualified work, private drafts, title catalog, and bio update SQL |
-| 57–62 | `getStatements(db)` — caches statements for one SQLite connection |
-| 65–73 | `getDatabase(req, res)` — resolves the shared database and reports setup errors |
-| 76–83 | `readUsername(req, res)` — validates profile route usernames |
-| 86–94 | `getPanelOrgTags(value)` — returns only recognized panel affiliations |
-| 97–116 | `buildLadder(points, storedTitle, tiers)` — builds current/next title and progress data |
-| 119–126 | `addCategoryLabels(papers)` — adds canonical material labels to publication rows |
-| 129–168 | `renderProfile(req, res, db, profile, options)` — assembles public and owner-only view data |
-| 171–195 | `showProfile(req, res)` — loads and renders `GET /scholar/:username` |
-| 198–256 | `updateBio(req, res)` — validates and saves the owner's research bio |
-| 258–261 | `module.exports` — exports profile route handlers |
+| 1–12 | Taxonomy import and allow-listed panel tags |
+| 15–21 | `getDatabase(req)` — resolves the shared asynchronous libSQL connection |
+| 24–31 | `readUsername(req, res)` — validates profile route usernames |
+| 34–42 | `getPanelOrgTags(value)` — returns only recognized panel affiliations |
+| 45–65 | `buildLadder(points, storedTitle, tiers)` — builds current/next title and progress data |
+| 68–75 | `addCategoryLabels(papers)` — adds canonical material labels to publication rows |
+| 78–150 | `renderProfile(req, res, db, profile, options)` — asynchronously assembles public and owner-only view data |
+| 153–183 | `showProfile(req, res, next)` — loads and renders `GET /scholar/:username` |
+| 186–247 | `updateBio(req, res, next)` — validates and saves the owner's research bio |
+| 250–256 | `module.exports` — exports profile route handlers |
 
 #### Purpose & Data Flow
 
-- `prepareStatements` uses prepared SQL for profile lookup, public qualified lists, owner-only revision drafts, title tiers, and bio updates. User IDs, usernames, and track names are bound values.
+- Profile lookup, public qualified lists, owner-only revision drafts, title tiers, and bio updates use asynchronous parameterized `db.execute({ sql, args })` calls.
 - Qualified academic and Olympiad publications are queried separately and require `review_status = 'qualified'` plus `is_anonymous = 0`. Revision-requested records are queried only for the matching profile owner and also require `is_anonymous = 0`.
 - `buildLadder` uses persisted points/current-title values and ordered `titles_catalog` thresholds to calculate each ladder independently, including next title, points remaining, progress percentage, and perk descriptions.
 - `updateBio` requires a valid logged-in user whose session ID matches the profile ID. It permits clearing a bio, caps it at 5,000 characters, and writes only `cv_bio`.
@@ -1008,7 +993,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - Anonymous uploads are excluded by SQL from every public qualified list and every owner draft list. No anonymous paper title, abstract, or ID is passed to the profile template.
 - Only an owner receives `privateRevisionDrafts` or an editable bio form; non-owner POST attempts return HTTP 403, and unauthenticated writes redirect to login.
-- Bio validation is manual `if/else` logic. Route usernames and bio lengths are checked before database use, and all user-derived SQL is prepared/bound.
+- Bio validation is manual `if/else` logic. Route usernames and bio lengths are checked before database use, and user-derived SQL values are passed through `args`.
 - Panel badges are restricted to the known committee tags and only rendered when the persisted profile role is `panel_member`.
 
 ### `routes/profile.js`
@@ -1024,7 +1009,7 @@ This file defines constants only; it has no functions, request inputs, database 
 #### Purpose & Data Flow
 
 - The router is mounted at `/scholar`, mapping the read route to `/scholar/:username` and the owner bio form to `/scholar/:username/bio`.
-- Route definitions remain thin; prepared queries, validation, ownership checks, and view data stay in the controller.
+- Route definitions remain thin; parameterized queries, validation, ownership checks, and view data stay in the controller.
 
 #### Governance/Guardrail Verification
 
@@ -1077,12 +1062,12 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File / lines | Integration |
 |---|---|
-| `app.js` 17, 115 | Imports and mounts `profileRouter` at `/scholar` before placeholders |
+| `app.js` 18, 119 | Imports and mounts `profileRouter` at `/scholar` before placeholders |
 | `views/partials/navbar.ejs` 59 | Existing signed-in profile link targets `/scholar/:username` |
 
 #### Purpose & Data Flow
 
-- The app supplies its existing session identity, taxonomy, branding, and SQLite connection; the profile feature uses the existing `users`, `papers`, and `titles_catalog` tables.
+- The app supplies session identity, taxonomy, branding, and the shared libSQL client; the profile feature uses `users`, `papers`, and `titles_catalog`.
 - User standing is read from the dual-ladder totals/title fields updated by `utils/pointsEngine.js`; the profile does not independently award or recalculate points.
 
 #### Governance/Guardrail Verification
@@ -1096,3 +1081,18 @@ This file defines constants only; it has no functions, request inputs, database 
 - It verified anonymous qualified/revision papers are absent, while a non-anonymous `needs_revision` draft appears only to its owner.
 - It confirmed bio changes reject unauthenticated and non-owner requests, accept owner updates, reject bios over 5,000 characters, and return expected errors for invalid/missing usernames.
 - JavaScript syntax and whitespace checks passed; the temporary database was removed after testing.
+
+## Prompt 7.3 — Async libSQL Controllers and Points Engine
+
+- `app.js`, all six feature controllers, and `utils/pointsEngine.js` now use the shared `@libsql/client` connection with parameterized `db.execute({ sql, args })` operations.
+- Peer-review consensus, panel qualification, user registration, and verified-solution writes use asynchronous write transactions. The points engine can join a caller's transaction so qualification or review status and derived standings commit together.
+- Existing manual validators, panel rubric/peer-consensus gates, review-triggered revision rules, alias masking, and separate maker/proofreader calculations remain in force. Database and network errors are forwarded to the central Express error handler.
+- An isolated local-libSQL HTTP integration exercised registration/login, anonymous paper deposit and public masking, peer review, panel qualification, points recalculation, forum thread/comment/solution writes, profile reads, negative-review revision requests, and author revision reset.
+- Syntax checks and `git diff --check` passed. Turso credentials were placeholders during validation, so remote database connectivity was not exercised.
+
+## Prompt 7.4 — Vercel Blob Uploads and Native Express Export
+
+- `routes/papers.js` now uses `multer.memoryStorage()` and performs no upload-directory creation or local writes. File formats/MIME types remain allow-listed; individual and aggregate upload sizes are capped at 4 MiB to fit serverless request limits.
+- `paperController.js` uploads each in-memory buffer with `put(..., { access: 'public' })`, saves the returned Blob URL directly in the corresponding paper path column, removes newly created blobs after a failed save, and deletes replaced Blob objects after a successful revision.
+- Paper-detail and homepage media links use HTTPS Blob URLs directly and retain `/uploads/` fallback for legacy local paths.
+- `app.js` starts a listener only for direct local execution and exports the Express app for `@vercel/node`. The real Blob service requires `BLOB_READ_WRITE_TOKEN`; use a configured Vercel Blob store for deployment verification.

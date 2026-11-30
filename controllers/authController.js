@@ -3,7 +3,6 @@
 // Use Node's built-in crypto primitives for salted password hashes and
 // timing-safe password verification.
 const crypto = require('node:crypto');
-const statementsByDatabase = new WeakMap();
 
 // Offer only known PSHS-MC training groups; this never grants committee roles.
 const ORG_TAG_OPTIONS = Object.freeze([
@@ -15,48 +14,6 @@ const ORG_TAG_OPTIONS = Object.freeze([
   'WebDev'
 ]);
 const PASSWORD_HASH_BYTES = 64;
-
-// Prepare fixed identity lookups and account creation once per SQLite connection.
-function prepareStatements(db) {
-  return {
-    findLoginUser: db.prepare(`
-      SELECT id, username, display_name, email, password_hash, batch_year,
-             affiliation, org_tags, role
-      FROM users
-      WHERE username = @identifier COLLATE NOCASE
-         OR email = @identifier COLLATE NOCASE
-      LIMIT 1
-    `),
-    findUsername: db.prepare(`
-      SELECT id FROM users WHERE username = ? COLLATE NOCASE LIMIT 1
-    `),
-    findEmail: db.prepare(`
-      SELECT id FROM users WHERE email = ? COLLATE NOCASE LIMIT 1
-    `),
-    insertUser: db.prepare(`
-      INSERT INTO users
-        (username, display_name, email, password_hash, batch_year,
-         affiliation, org_tags, role)
-      VALUES
-        (@username, @displayName, @email, @passwordHash, @batchYear,
-         @affiliation, @orgTags, 'scholar')
-    `),
-    getUserById: db.prepare(`
-      SELECT id, username, display_name, email, batch_year, affiliation,
-             org_tags, role
-      FROM users
-      WHERE id = ?
-    `)
-  };
-}
-
-// Reuse prepared queries only with the database connection that created them.
-function getStatements(db) {
-  if (!statementsByDatabase.has(db)) {
-    statementsByDatabase.set(db, prepareStatements(db));
-  }
-  return statementsByDatabase.get(db);
-}
 
 // Validate the common form-object shape before reading named fields.
 function isFormObject(body) {
@@ -215,13 +172,11 @@ function verifyPassword(password, passwordHash) {
   return crypto.timingSafeEqual(actualKey, expectedKey);
 }
 
-// Resolve the shared database, explicitly surfacing a missing app connection.
-function getDatabase(req, res) {
+// Resolve the shared asynchronous database or let Express handle setup errors.
+function getDatabase(req) {
   const db = req.app && req.app.locals && req.app.locals.db;
-  if (!db || typeof db.prepare !== 'function') {
-    console.error('Authentication route has no configured SQLite database connection.');
-    res.status(500).type('text').send('Authentication is temporarily unavailable.');
-    return null;
+  if (!db || typeof db.execute !== 'function') {
+    throw new Error('Authentication routes require an @libsql/client connection.');
   }
   return db;
 }
@@ -236,28 +191,22 @@ function renderAuthPage(res, mode, values, errors, statusCode) {
   });
 }
 
-// Replace the pre-auth session ID, save the authenticated identity, then redirect.
-function establishSession(req, res, user) {
-  req.session.regenerate((regenerateError) => {
-    if (regenerateError) {
-      console.error('Could not regenerate the authenticated session.', regenerateError);
-      return res.status(500).type('text').send('Sign-in could not be completed.');
-    }
-
-    req.session.user = {
-      id: user.id,
-      username: user.username,
-      display_name: user.display_name,
-      role: user.role
-    };
-    req.session.save((saveError) => {
-      if (saveError) {
-        console.error('Could not save the authenticated session.', saveError);
-        return res.status(500).type('text').send('Sign-in could not be completed.');
-      }
-      return res.redirect('/');
-    });
+// Replace the pre-auth session ID and persist identity before redirecting.
+async function establishSession(req, res, user) {
+  await new Promise((resolve, reject) => {
+    req.session.regenerate((error) => error ? reject(error) : resolve());
   });
+
+  req.session.user = {
+    id: Number(user.id),
+    username: user.username,
+    display_name: user.display_name,
+    role: user.role
+  };
+  await new Promise((resolve, reject) => {
+    req.session.save((error) => error ? reject(error) : resolve());
+  });
+  return res.redirect('/');
 }
 
 // Display the public login form.
@@ -266,19 +215,26 @@ function showLogin(req, res) {
 }
 
 // Authenticate by username or email and reject bad credentials uniformly.
-function login(req, res) {
+async function login(req, res, next) {
   const input = validateLoginInput(req.body);
   if (input.errors.length > 0) {
     return renderAuthPage(res, 'login', { identifier: input.identifier }, input.errors, 400);
   }
 
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
-
   try {
-    const user = getStatements(db).findLoginUser.get({ identifier: input.identifier });
+    const db = getDatabase(req);
+    const result = await db.execute({
+      sql: `
+        SELECT id, username, display_name, email, password_hash, batch_year,
+               affiliation, org_tags, role
+        FROM users
+        WHERE username = ? COLLATE NOCASE
+           OR email = ? COLLATE NOCASE
+        LIMIT 1
+      `,
+      args: [input.identifier, input.identifier]
+    });
+    const user = result.rows[0];
     if (!user || !verifyPassword(input.password, user.password_hash)) {
       return renderAuthPage(
         res,
@@ -288,10 +244,9 @@ function login(req, res) {
         401
       );
     }
-    return establishSession(req, res, user);
+    return await establishSession(req, res, user);
   } catch (error) {
-    console.error('Authentication lookup failed.', error);
-    return res.status(500).type('text').send('Sign-in could not be completed.');
+    return next(error);
   }
 }
 
@@ -308,41 +263,27 @@ function showRegister(req, res) {
 }
 
 // Validate, hash, and insert a scholar account without accepting a role from the form.
-function register(req, res) {
+async function register(req, res, next) {
   const input = validateRegistrationInput(req.body);
   if (input.errors.length > 0) {
     return renderAuthPage(res, 'register', input.values, input.errors, 400);
   }
 
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
-
+  let transaction;
   try {
-    const statements = getStatements(db);
-    const result = db.transaction(() => {
-      if (statements.findUsername.get(input.values.username) ||
-          statements.findEmail.get(input.values.email)) {
-        return { kind: 'duplicate' };
-      }
-
-      const insert = statements.insertUser.run({
-        username: input.values.username,
-        displayName: input.values.displayName,
-        email: input.values.email,
-        passwordHash: hashPassword(input.password),
-        batchYear: input.values.batchYear,
-        affiliation: input.values.affiliation || null,
-        orgTags: input.values.orgTags.join(',')
-      });
-      return {
-        kind: 'created',
-        user: statements.getUserById.get(insert.lastInsertRowid)
-      };
-    })();
-
-    if (result.kind === 'duplicate') {
+    const db = getDatabase(req);
+    transaction = await db.transaction('write');
+    const usernameResult = await transaction.execute({
+      sql: 'SELECT id FROM users WHERE username = ? COLLATE NOCASE LIMIT 1',
+      args: [input.values.username]
+    });
+    const emailResult = await transaction.execute({
+      sql: 'SELECT id FROM users WHERE email = ? COLLATE NOCASE LIMIT 1',
+      args: [input.values.email]
+    });
+    if (usernameResult.rows.length > 0 || emailResult.rows.length > 0) {
+      await transaction.commit();
+      transaction = null;
       return renderAuthPage(
         res,
         'register',
@@ -351,9 +292,48 @@ function register(req, res) {
         409
       );
     }
-    return establishSession(req, res, result.user);
+
+    const insert = await transaction.execute({
+      sql: `
+        INSERT INTO users
+          (username, display_name, email, password_hash, batch_year,
+           affiliation, org_tags, role)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'scholar')
+      `,
+      args: [
+        input.values.username,
+        input.values.displayName,
+        input.values.email,
+        hashPassword(input.password),
+        input.values.batchYear,
+        input.values.affiliation || null,
+        input.values.orgTags.join(',')
+      ]
+    });
+    const userResult = await transaction.execute({
+      sql: `
+        SELECT id, username, display_name, email, batch_year, affiliation,
+               org_tags, role
+        FROM users
+        WHERE id = ?
+      `,
+      args: [insert.lastInsertRowid]
+    });
+    const user = userResult.rows[0];
+    if (!user) {
+      throw new Error('Registered scholar could not be loaded after insertion.');
+    }
+    await transaction.commit();
+    transaction = null;
+
+    return await establishSession(req, res, user);
   } catch (error) {
-    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    if (transaction) {
+      await transaction.rollback();
+    }
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+        error.code === 'SQLITE_CONSTRAINT' ||
+        /UNIQUE constraint failed/i.test(error.message || '')) {
       return renderAuthPage(
         res,
         'register',
@@ -362,8 +342,7 @@ function register(req, res) {
         409
       );
     }
-    console.error('Scholar registration failed.', error);
-    return res.status(500).type('text').send('Registration could not be completed.');
+    return next(error);
   }
 }
 
@@ -378,20 +357,21 @@ function clearSessionCookie(res) {
 }
 
 // Destroy the session and remove its cookie before returning to the archive.
-function logout(req, res) {
+async function logout(req, res, next) {
   if (!req.session) {
     clearSessionCookie(res);
     return res.redirect('/');
   }
 
-  req.session.destroy((error) => {
-    if (error) {
-      console.error('Could not destroy the authenticated session.', error);
-      return res.status(500).type('text').send('Sign-out could not be completed.');
-    }
+  try {
+    await new Promise((resolve, reject) => {
+      req.session.destroy((error) => error ? reject(error) : resolve());
+    });
     clearSessionCookie(res);
     return res.redirect('/');
-  });
+  } catch (error) {
+    return next(error);
+  }
 }
 
 // Export request handlers; validation and cryptographic helpers remain private.

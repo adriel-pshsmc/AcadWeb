@@ -2,7 +2,6 @@
 
 // Use the shared material labels and the panel's established organization tags.
 const { MATERIAL_CATEGORIES } = require('../config/taxonomy');
-const statementsByDatabase = new WeakMap();
 const PANEL_ORG_TAGS = Object.freeze([
   'MTP',
   'TrOPhy',
@@ -12,62 +11,11 @@ const PANEL_ORG_TAGS = Object.freeze([
   'WebDev'
 ]);
 
-// Prepare profile, publication, draft, title, and bio statements per connection.
-function prepareStatements(db) {
-  return {
-    getProfile: db.prepare(`
-      SELECT id, username, display_name, batch_year, affiliation, org_tags, cv_bio,
-             role, maker_points, proofreader_points, current_maker_title,
-             current_proofreader_title
-      FROM users
-      WHERE username = ? COLLATE NOCASE
-      LIMIT 1
-    `),
-    getQualifiedPapers: db.prepare(`
-      SELECT id, title, abstract, track, category, discipline, created_at
-      FROM papers
-      WHERE author_id = ?
-        AND track = ?
-        AND review_status = 'qualified'
-        AND is_anonymous = 0
-      ORDER BY created_at DESC, id DESC
-    `),
-    getRevisionDrafts: db.prepare(`
-      SELECT id, title, abstract, track, category, discipline, created_at
-      FROM papers
-      WHERE author_id = ?
-        AND review_status = 'needs_revision'
-        AND is_anonymous = 0
-      ORDER BY created_at DESC, id DESC
-    `),
-    getTitleCatalog: db.prepare(`
-      SELECT track_type, min_points, title_name, perks_description, badge_motif
-      FROM titles_catalog
-      ORDER BY track_type ASC, min_points ASC
-    `),
-    updateBio: db.prepare(`
-      UPDATE users
-      SET cv_bio = @bio
-      WHERE id = @userId
-    `)
-  };
-}
-
-// Reuse prepared statements only with the database connection that created them.
-function getStatements(db) {
-  if (!statementsByDatabase.has(db)) {
-    statementsByDatabase.set(db, prepareStatements(db));
-  }
-  return statementsByDatabase.get(db);
-}
-
-// Resolve the shared database and report incomplete setup explicitly.
-function getDatabase(req, res) {
+// Resolve the shared asynchronous connection or let Express handle setup errors.
+function getDatabase(req) {
   const db = req.app && req.app.locals && req.app.locals.db;
-  if (!db || typeof db.prepare !== 'function') {
-    console.error('Scholar profile route has no configured SQLite database connection.');
-    res.status(500).type('text').send('Scholar profiles are temporarily unavailable.');
-    return null;
+  if (!db || typeof db.execute !== 'function') {
+    throw new Error('Scholar profiles require an @libsql/client connection.');
   }
   return db;
 }
@@ -95,12 +43,13 @@ function getPanelOrgTags(value) {
 
 // Build a separate progress summary for either of the two title ladders.
 function buildLadder(points, storedTitle, tiers) {
-  const currentTier = tiers.filter((tier) => tier.min_points <= points).pop() || null;
-  const nextTier = tiers.find((tier) => tier.min_points > points) || null;
-  const currentFloor = currentTier ? currentTier.min_points : 0;
+  const currentTier = tiers.filter((tier) => Number(tier.min_points) <= points).pop() || null;
+  const nextTier = tiers.find((tier) => Number(tier.min_points) > points) || null;
+  const currentFloor = currentTier ? Number(currentTier.min_points) : 0;
+  const nextFloor = nextTier ? Number(nextTier.min_points) : null;
   const progressPercent = nextTier
     ? Math.max(0, Math.min(100, Math.round(
-      ((points - currentFloor) / (nextTier.min_points - currentFloor)) * 100
+      ((points - currentFloor) / (nextFloor - currentFloor)) * 100
     )))
     : 100;
 
@@ -109,7 +58,7 @@ function buildLadder(points, storedTitle, tiers) {
     currentTitle: storedTitle || (currentTier ? currentTier.title_name : null),
     currentTier,
     nextTier,
-    pointsToNext: nextTier ? nextTier.min_points - points : 0,
+    pointsToNext: nextTier ? nextFloor - points : 0,
     progressPercent,
     tiers
   };
@@ -126,24 +75,57 @@ function addCategoryLabels(papers) {
 }
 
 // Assemble the public page and include revision drafts only for the profile owner.
-function renderProfile(req, res, db, profile, options) {
-  const statements = getStatements(db);
+async function renderProfile(req, res, db, profile, options) {
   const isOwner = Boolean(req.session && req.session.user &&
-    req.session.user.id === profile.id);
-  const titleCatalog = statements.getTitleCatalog.all();
-  const makerTiers = titleCatalog
-    .filter((title) => title.track_type === 'maker');
-  const proofreaderTiers = titleCatalog
-    .filter((title) => title.track_type === 'proofreader');
-  const qualifiedAcademicPapers = addCategoryLabels(
-    statements.getQualifiedPapers.all(profile.id, 'academic')
-  );
-  const qualifiedOlympiadPapers = addCategoryLabels(
-    statements.getQualifiedPapers.all(profile.id, 'olympiad')
-  );
-  const privateRevisionDrafts = isOwner
-    ? addCategoryLabels(statements.getRevisionDrafts.all(profile.id))
-    : [];
+    Number(req.session.user.id) === Number(profile.id));
+  const [catalogResult, academicResult, olympiadResult, draftsResult] = await Promise.all([
+    db.execute({
+      sql: `
+        SELECT track_type, min_points, title_name, perks_description, badge_motif
+        FROM titles_catalog
+        ORDER BY track_type ASC, min_points ASC
+      `,
+      args: []
+    }),
+    db.execute({
+      sql: `
+        SELECT id, title, abstract, track, category, discipline, created_at
+        FROM papers
+        WHERE author_id = ? AND track = 'academic'
+          AND review_status = 'qualified' AND is_anonymous = 0
+        ORDER BY created_at DESC, id DESC
+      `,
+      args: [profile.id]
+    }),
+    db.execute({
+      sql: `
+        SELECT id, title, abstract, track, category, discipline, created_at
+        FROM papers
+        WHERE author_id = ? AND track = 'olympiad'
+          AND review_status = 'qualified' AND is_anonymous = 0
+        ORDER BY created_at DESC, id DESC
+      `,
+      args: [profile.id]
+    }),
+    isOwner
+      ? db.execute({
+        sql: `
+          SELECT id, title, abstract, track, category, discipline, created_at
+          FROM papers
+          WHERE author_id = ? AND review_status = 'needs_revision'
+            AND is_anonymous = 0
+          ORDER BY created_at DESC, id DESC
+        `,
+        args: [profile.id]
+      })
+      : Promise.resolve({ rows: [] })
+  ]);
+  const titleCatalog = catalogResult.rows;
+  const makerTiers = titleCatalog.filter((title) => title.track_type === 'maker');
+  const proofreaderTiers = titleCatalog.filter((title) => title.track_type === 'proofreader');
+  const qualifiedAcademicPapers = addCategoryLabels(academicResult.rows);
+  const qualifiedOlympiadPapers = addCategoryLabels(olympiadResult.rows);
+  const privateRevisionDrafts = isOwner ? addCategoryLabels(draftsResult.rows) : [];
 
   return res.render('profile', {
     profile,
@@ -153,12 +135,12 @@ function renderProfile(req, res, db, profile, options) {
     qualifiedOlympiadPapers,
     privateRevisionDrafts,
     makerLadder: buildLadder(
-      profile.maker_points,
+      Number(profile.maker_points),
       profile.current_maker_title,
       makerTiers
     ),
     proofreaderLadder: buildLadder(
-      profile.proofreader_points,
+      Number(profile.proofreader_points),
       profile.current_proofreader_title,
       proofreaderTiers
     ),
@@ -168,34 +150,40 @@ function renderProfile(req, res, db, profile, options) {
 }
 
 // Render a profile with public qualifications and owner-specific edit controls.
-function showProfile(req, res) {
+async function showProfile(req, res, next) {
   const username = readUsername(req, res);
   if (username === null) {
     return;
   }
 
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
-
   try {
-    const profile = getStatements(db).getProfile.get(username);
+    const db = getDatabase(req);
+    const result = await db.execute({
+      sql: `
+        SELECT id, username, display_name, batch_year, affiliation, org_tags, cv_bio,
+               role, maker_points, proofreader_points, current_maker_title,
+               current_proofreader_title
+        FROM users
+        WHERE username = ? COLLATE NOCASE
+        LIMIT 1
+      `,
+      args: [username]
+    });
+    const profile = result.rows[0];
     if (!profile) {
       return res.status(404).type('text').send('Scholar profile not found.');
     }
 
-    return renderProfile(req, res, db, profile, {
+    return await renderProfile(req, res, db, profile, {
       bioUpdated: req.query.bio === 'updated'
     });
   } catch (error) {
-    console.error('Scholar profile could not be loaded.', error);
-    return res.status(500).type('text').send('The scholar profile could not be loaded.');
+    return next(error);
   }
 }
 
 // Update the research bio only when the authenticated user owns this profile.
-function updateBio(req, res) {
+async function updateBio(req, res, next) {
   const username = readUsername(req, res);
   if (username === null) {
     return;
@@ -206,17 +194,23 @@ function updateBio(req, res) {
     return res.redirect('/auth/login');
   }
 
-  const db = getDatabase(req, res);
-  if (!db) {
-    return;
-  }
-
   try {
-    const statements = getStatements(db);
-    const profile = statements.getProfile.get(username);
+    const db = getDatabase(req);
+    const profileResult = await db.execute({
+      sql: `
+        SELECT id, username, display_name, batch_year, affiliation, org_tags, cv_bio,
+               role, maker_points, proofreader_points, current_maker_title,
+               current_proofreader_title
+        FROM users
+        WHERE username = ? COLLATE NOCASE
+        LIMIT 1
+      `,
+      args: [username]
+    });
+    const profile = profileResult.rows[0];
     if (!profile) {
       return res.status(404).type('text').send('Scholar profile not found.');
-    } else if (user.id !== profile.id) {
+    } else if (Number(user.id) !== Number(profile.id)) {
       return res.status(403).type('text').send('Only the profile owner may edit this research bio.');
     }
 
@@ -235,22 +229,20 @@ function updateBio(req, res) {
 
     if (errors.length > 0) {
       res.status(400);
-      return renderProfile(req, res, db, profile, { bioErrors: errors });
+      return await renderProfile(req, res, db, profile, { bioErrors: errors });
     }
 
-    const update = statements.updateBio.run({
-      userId: profile.id,
-      bio: bio || null
+    const update = await db.execute({
+      sql: 'UPDATE users SET cv_bio = ? WHERE id = ?',
+      args: [bio || null, profile.id]
     });
-    if (update.changes !== 1) {
-      console.error(`Research bio update did not affect scholar ${profile.id}.`);
-      return res.status(500).type('text').send('The research bio could not be saved.');
+    if (Number(update.rowsAffected) !== 1) {
+      throw new Error(`Research bio update did not affect scholar ${profile.id}.`);
     }
 
     return res.redirect(303, `/scholar/${encodeURIComponent(profile.username)}?bio=updated`);
   } catch (error) {
-    console.error('Scholar research bio could not be updated.', error);
-    return res.status(500).type('text').send('The research bio could not be saved.');
+    return next(error);
   }
 }
 
