@@ -207,7 +207,9 @@ async function showPaper(req, res, next) {
                  CASE WHEN review.is_anonymous = 1
                    THEN COALESCE(review.anon_alias, 'Anonymous Scholar')
                    ELSE reviewer.display_name
-                 END AS public_reviewer_name
+                 END AS public_reviewer_name,
+                 CASE WHEN review.is_anonymous = 1 THEN NULL ELSE reviewer.username
+                   END AS public_reviewer_username
           FROM peer_reviews review
           JOIN users reviewer ON reviewer.id = review.reviewer_id
           WHERE review.paper_id = ?
@@ -232,7 +234,8 @@ async function showPaper(req, res, next) {
           SELECT evaluation.org_affiliation, evaluation.score_rigor,
                  evaluation.score_clarity, evaluation.score_originality,
                  evaluation.decision, evaluation.remarks, evaluation.evaluated_at,
-                 panelist.display_name AS panelist_name
+                 panelist.display_name AS panelist_name,
+                 panelist.username AS panelist_username
           FROM panel_evaluations evaluation
           JOIN users panelist ON panelist.id = evaluation.panelist_id
           WHERE evaluation.paper_id = ?

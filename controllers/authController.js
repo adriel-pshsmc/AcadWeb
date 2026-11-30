@@ -3,6 +3,8 @@
 // Use Node's built-in crypto primitives for salted password hashes and
 // timing-safe password verification.
 const crypto = require('node:crypto');
+const nodemailer = require('nodemailer');
+const { ACADEMIC_SUBJECTS, INTERNATIONAL_OLYMPIADS } = require('../config/taxonomy');
 
 // Offer only known PSHS-MC training groups; this never grants committee roles.
 const ORG_TAG_OPTIONS = Object.freeze([
@@ -14,6 +16,17 @@ const ORG_TAG_OPTIONS = Object.freeze([
   'WebDev'
 ]);
 const PASSWORD_HASH_BYTES = 64;
+const CODE_BYTES = 6;
+const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_RESEND_DELAY_MS = 60 * 1000;
+const CODE_MAX_ATTEMPTS = 5;
+const AFFILIATION_LIMIT = 10;
+const SUBJECT_INTERESTS = Object.freeze([
+  ...ACADEMIC_SUBJECTS,
+  ...INTERNATIONAL_OLYMPIADS.map((event) => event.code)
+]);
+const verificationSecret = process.env.EMAIL_VERIFICATION_SECRET ||
+  crypto.randomBytes(32).toString('hex');
 
 // Validate the common form-object shape before reading named fields.
 function isFormObject(body) {
@@ -58,8 +71,10 @@ function validateRegistrationInput(body) {
     username: '',
     email: '',
     batchYear: '',
-    affiliation: '',
-    orgTags: []
+    affiliations: [],
+    affiliationsText: '',
+    orgTags: [],
+    subjectInterests: []
   };
   let password = '';
 
@@ -100,14 +115,28 @@ function validateRegistrationInput(body) {
     values.batchYear = Number(body.batch_year);
   }
 
-  if (body.affiliation === undefined || body.affiliation === '') {
-    values.affiliation = '';
-  } else if (typeof body.affiliation !== 'string') {
-    errors.push('Affiliation must be text.');
-  } else if (body.affiliation.trim().length > 120) {
-    errors.push('Affiliation must be 120 characters or fewer.');
+  const rawAffiliations = body.affiliations === undefined || body.affiliations === ''
+    ? []
+    : typeof body.affiliations === 'string'
+      ? body.affiliations.split(/\r?\n/)
+      : Array.isArray(body.affiliations)
+        ? body.affiliations
+        : null;
+  if (rawAffiliations === null) {
+    errors.push('Affiliations must be submitted as text.');
+  } else if (typeof body.affiliations === 'string' && body.affiliations.length > 1200) {
+    errors.push('Affiliations must be 1200 characters or fewer.');
+  } else if (rawAffiliations.some((item) => typeof item !== 'string')) {
+    errors.push('Each affiliation must be submitted as text.');
   } else {
-    values.affiliation = body.affiliation.trim();
+    const affiliations = rawAffiliations.map((item) => item.trim()).filter(Boolean);
+    if (affiliations.some((item) => item.length > 120)) {
+      errors.push('Each affiliation must be 120 characters or fewer.');
+    } else if (affiliations.length > AFFILIATION_LIMIT) {
+      errors.push(`Enter no more than ${AFFILIATION_LIMIT} affiliations.`);
+    } else {
+      values.affiliations = Array.from(new Set(affiliations));
+    }
   }
 
   let submittedOrgTags = [];
@@ -129,6 +158,27 @@ function validateRegistrationInput(body) {
     errors.push('Choose organization tags from the listed options.');
   } else {
     values.orgTags = Array.from(new Set(submittedOrgTags));
+  }
+
+  let submittedInterests = [];
+  if (body.subject_interests === undefined || body.subject_interests === '') {
+    submittedInterests = [];
+  } else if (typeof body.subject_interests === 'string') {
+    submittedInterests = [body.subject_interests];
+  } else if (Array.isArray(body.subject_interests)) {
+    submittedInterests = body.subject_interests;
+  } else {
+    errors.push('Choose subject interests from the listed options.');
+  }
+
+  if (submittedInterests.length > SUBJECT_INTERESTS.length) {
+    errors.push('Choose only listed subject interests.');
+  } else if (submittedInterests.some((interest) => {
+    return typeof interest !== 'string' || !SUBJECT_INTERESTS.includes(interest);
+  })) {
+    errors.push('Choose subject interests from the listed options.');
+  } else {
+    values.subjectInterests = Array.from(new Set(submittedInterests));
   }
 
   if (typeof body.password !== 'string' || body.password.length < 8) {
@@ -187,7 +237,56 @@ function renderAuthPage(res, mode, values, errors, statusCode) {
     mode,
     formValues: values,
     errors,
-    orgTagOptions: ORG_TAG_OPTIONS
+    orgTagOptions: ORG_TAG_OPTIONS,
+    subjectInterests: SUBJECT_INTERESTS
+  });
+}
+
+// Require the SMTP settings needed to deliver account-verification messages.
+function createSmtpTransport() {
+  const host = process.env.SMTP_HOST;
+  const port = Number(process.env.SMTP_PORT || 587);
+  const from = process.env.SMTP_FROM;
+  const username = process.env.SMTP_USER;
+  const password = process.env.SMTP_PASS;
+  const secureSetting = process.env.SMTP_SECURE
+    ? process.env.SMTP_SECURE.toLowerCase()
+    : undefined;
+
+  if (!host || !from || !Number.isInteger(port) || port < 1 || port > 65535 ||
+      Boolean(username) !== Boolean(password)) {
+    throw new Error('Configure SMTP_HOST, SMTP_PORT, SMTP_FROM, and matching SMTP_USER/SMTP_PASS values.');
+  }
+  if (secureSetting !== undefined && !['true', 'false'].includes(secureSetting.toLowerCase())) {
+    throw new Error('SMTP_SECURE must be either true or false.');
+  }
+
+  const secure = secureSetting === undefined ? port === 465 : secureSetting === 'true';
+  return {
+    from,
+    transporter: nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      ...(username ? { auth: { user: username, pass: password } } : {})
+    })
+  };
+}
+
+// Hash short-lived codes with a server-side secret so database reads do not expose them.
+function hashVerificationCode(email, code) {
+  return crypto.createHmac('sha256', verificationSecret)
+    .update(`${email}\0${code}`)
+    .digest('hex');
+}
+
+// Deliver the code as plain text; the database stores only its keyed digest.
+async function sendVerificationCode(email, code, mailConfig) {
+  await mailConfig.transporter.sendMail({
+    from: mailConfig.from,
+    to: email,
+    subject: 'Your La Codex Agham verification code',
+    text: `Your La Codex Agham email verification code is ${code}. It expires in 10 minutes.`
   });
 }
 
@@ -250,55 +349,129 @@ async function login(req, res, next) {
   }
 }
 
-// Display the scholar registration form and available optional organization tags.
+// Display the scholar registration form and available taxonomy options.
 function showRegister(req, res) {
   return renderAuthPage(res, 'register', {
     displayName: '',
     username: '',
     email: '',
     batchYear: '',
-    affiliation: '',
-    orgTags: []
+    affiliations: [],
+    affiliationsText: '',
+    orgTags: [],
+    subjectInterests: []
   }, [], 200);
 }
 
-// Validate, hash, and insert a scholar account without accepting a role from the form.
+// Keep registration values in one shape for errors, code entry, and retry forms.
+function registrationFormValues(input) {
+  return {
+    ...input.values,
+    affiliationsText: input.values.affiliations.join('\n')
+  };
+}
+
+// Start an email-verification challenge without creating a user account.
 async function register(req, res, next) {
   const input = validateRegistrationInput(req.body);
+  const values = registrationFormValues(input);
   if (input.errors.length > 0) {
-    return renderAuthPage(res, 'register', input.values, input.errors, 400);
+    return renderAuthPage(res, 'register', values, input.errors, 400);
+  }
+  if (process.env.NODE_ENV === 'production' &&
+      (!process.env.EMAIL_VERIFICATION_SECRET ||
+       process.env.EMAIL_VERIFICATION_SECRET.length < 32)) {
+    return next(new Error('EMAIL_VERIFICATION_SECRET must be at least 32 characters in production.'));
   }
 
+  let mailConfig;
+  try {
+    mailConfig = createSmtpTransport();
+  } catch (error) {
+    console.error(`Email verification is not configured: ${error.message}`);
+    return renderAuthPage(res, 'register', values, [
+      'Email verification is temporarily unavailable. Please try again later.'
+    ], 503);
+  }
+
+  const now = Date.now();
+  const code = String(crypto.randomInt(0, 10 ** CODE_BYTES)).padStart(CODE_BYTES, '0');
   let transaction;
   try {
     const db = getDatabase(req);
     transaction = await db.transaction('write');
-    const usernameResult = await transaction.execute({
-      sql: 'SELECT id FROM users WHERE username = ? COLLATE NOCASE LIMIT 1',
-      args: [input.values.username]
+    await transaction.execute({
+      sql: 'DELETE FROM pending_registrations WHERE expires_at <= ?',
+      args: [now]
     });
-    const emailResult = await transaction.execute({
-      sql: 'SELECT id FROM users WHERE email = ? COLLATE NOCASE LIMIT 1',
-      args: [input.values.email]
+    const duplicateResult = await transaction.execute({
+      sql: `
+        SELECT id FROM users
+        WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE
+        LIMIT 1
+      `,
+      args: [input.values.username, input.values.email]
     });
-    if (usernameResult.rows.length > 0 || emailResult.rows.length > 0) {
+    if (duplicateResult.rows.length > 0) {
       await transaction.commit();
       transaction = null;
       return renderAuthPage(
         res,
         'register',
-        input.values,
+        values,
         ['That username or email is already registered.'],
         409
       );
     }
 
-    const insert = await transaction.execute({
+    const pendingResult = await transaction.execute({
       sql: `
-        INSERT INTO users
-          (username, display_name, email, password_hash, batch_year,
-           affiliation, org_tags, role)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'scholar')
+        SELECT username, email, last_sent_at
+        FROM pending_registrations
+        WHERE email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE
+      `,
+      args: [input.values.email, input.values.username]
+    });
+    const emailPending = pendingResult.rows.find((row) =>
+      String(row.email).toLowerCase() === input.values.email);
+    const usernamePending = pendingResult.rows.find((row) =>
+      String(row.username).toLowerCase() === input.values.username);
+    if (usernamePending && String(usernamePending.email).toLowerCase() !== input.values.email) {
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'register', values, [
+        'That username is already awaiting email confirmation.'
+      ], 409);
+    }
+    if (emailPending && now - Number(emailPending.last_sent_at) < CODE_RESEND_DELAY_MS) {
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'verify', { email: input.values.email }, [
+        'A verification code was recently sent. Check your email or wait before requesting another.'
+      ], 200);
+    }
+
+    await transaction.execute({
+      sql: `
+        INSERT INTO pending_registrations
+          (username, display_name, email, password_hash, batch_year, affiliation,
+           affiliations, org_tags, subject_interests, verification_hash, attempts,
+           created_at, expires_at, last_sent_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+        ON CONFLICT(email) DO UPDATE SET
+          username = excluded.username,
+          display_name = excluded.display_name,
+          password_hash = excluded.password_hash,
+          batch_year = excluded.batch_year,
+          affiliation = excluded.affiliation,
+          affiliations = excluded.affiliations,
+          org_tags = excluded.org_tags,
+          subject_interests = excluded.subject_interests,
+          verification_hash = excluded.verification_hash,
+          attempts = 0,
+          created_at = excluded.created_at,
+          expires_at = excluded.expires_at,
+          last_sent_at = excluded.last_sent_at
       `,
       args: [
         input.values.username,
@@ -306,26 +479,158 @@ async function register(req, res, next) {
         input.values.email,
         hashPassword(input.password),
         input.values.batchYear,
-        input.values.affiliation || null,
-        input.values.orgTags.join(',')
+        input.values.affiliations[0] || null,
+        JSON.stringify(input.values.affiliations),
+        input.values.orgTags.join(','),
+        JSON.stringify(input.values.subjectInterests),
+        hashVerificationCode(input.values.email, code),
+        now,
+        now + CODE_TTL_MS,
+        now
+      ]
+    });
+    await transaction.commit();
+    transaction = null;
+
+    try {
+      await sendVerificationCode(input.values.email, code, mailConfig);
+    } catch (error) {
+      console.error(`Could not send email verification message: ${error.message}`);
+      await db.execute({
+        sql: 'UPDATE pending_registrations SET last_sent_at = ? WHERE email = ?',
+        args: [now - CODE_RESEND_DELAY_MS, input.values.email]
+      });
+      return renderAuthPage(res, 'verify', { email: input.values.email }, [
+        'We could not send the verification code. Please request a new code and try again.'
+      ], 503);
+    }
+
+    return renderAuthPage(res, 'verify', { email: input.values.email }, [], 200);
+  } catch (error) {
+    if (transaction) {
+      await transaction.rollback();
+    }
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+        error.code === 'SQLITE_CONSTRAINT' ||
+        /UNIQUE constraint failed/i.test(error.message || '')) {
+      return renderAuthPage(res, 'register', values, [
+        'That username or email is already registered or awaiting confirmation.'
+      ], 409);
+    }
+    return next(error);
+  }
+}
+
+// Verify the emailed code, then create the account and its session atomically.
+async function verifyRegistration(req, res, next) {
+  const body = req.body;
+  const email = body && typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const code = body && typeof body.code === 'string' ? body.code.trim() : '';
+  const errors = [];
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.push('Enter the email address used during registration.');
+  }
+  if (!new RegExp(`^\\d{${CODE_BYTES}}$`).test(code)) {
+    errors.push(`Enter the ${CODE_BYTES}-digit verification code.`);
+  }
+  if (errors.length > 0) {
+    return renderAuthPage(res, 'verify', { email }, errors, 400);
+  }
+
+  let transaction;
+  try {
+    const db = getDatabase(req);
+    transaction = await db.transaction('write');
+    const pendingResult = await transaction.execute({
+      sql: 'SELECT * FROM pending_registrations WHERE email = ? COLLATE NOCASE LIMIT 1',
+      args: [email]
+    });
+    const pending = pendingResult.rows[0];
+    if (!pending) {
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'register', {
+        displayName: '',
+        username: '',
+        email,
+        batchYear: '',
+        affiliations: [],
+        orgTags: [],
+        subjectInterests: []
+      }, ['No active registration was found. Please submit the registration form again.'], 400);
+    }
+    if (Number(pending.expires_at) <= Date.now()) {
+      await transaction.execute({
+        sql: 'DELETE FROM pending_registrations WHERE id = ?',
+        args: [pending.id]
+      });
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'verify', { email }, [
+        'This code has expired. Start registration again to receive a new code.'
+      ], 410);
+    }
+    if (Number(pending.attempts) >= CODE_MAX_ATTEMPTS) {
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'verify', { email }, [
+        'Too many incorrect attempts. Request a new code before trying again.'
+      ], 429);
+    }
+
+    const expectedHash = Buffer.from(String(pending.verification_hash), 'hex');
+    const actualHash = Buffer.from(hashVerificationCode(email, code), 'hex');
+    if (expectedHash.length !== actualHash.length ||
+        !crypto.timingSafeEqual(expectedHash, actualHash)) {
+      await transaction.execute({
+        sql: 'UPDATE pending_registrations SET attempts = attempts + 1 WHERE id = ?',
+        args: [pending.id]
+      });
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'verify', { email }, [
+        'That verification code is incorrect.'
+      ], 400);
+    }
+
+    const insert = await transaction.execute({
+      sql: `
+        INSERT INTO users
+          (username, display_name, email, password_hash, batch_year, affiliation,
+           affiliations, org_tags, subject_interests, email_verified_at, role)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scholar')
+      `,
+      args: [
+        pending.username,
+        pending.display_name,
+        pending.email,
+        pending.password_hash,
+        pending.batch_year,
+        pending.affiliation,
+        pending.affiliations,
+        pending.org_tags,
+        pending.subject_interests,
+        new Date().toISOString()
       ]
     });
     const userResult = await transaction.execute({
       sql: `
         SELECT id, username, display_name, email, batch_year, affiliation,
-               org_tags, role
-        FROM users
-        WHERE id = ?
+               affiliations, org_tags, subject_interests, role
+        FROM users WHERE id = ?
       `,
       args: [insert.lastInsertRowid]
     });
     const user = userResult.rows[0];
     if (!user) {
-      throw new Error('Registered scholar could not be loaded after insertion.');
+      throw new Error('Verified scholar could not be loaded after account creation.');
     }
+    await transaction.execute({
+      sql: 'DELETE FROM pending_registrations WHERE id = ?',
+      args: [pending.id]
+    });
     await transaction.commit();
     transaction = null;
-
     return await establishSession(req, res, user);
   } catch (error) {
     if (transaction) {
@@ -334,15 +639,121 @@ async function register(req, res, next) {
     if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
         error.code === 'SQLITE_CONSTRAINT' ||
         /UNIQUE constraint failed/i.test(error.message || '')) {
-      return renderAuthPage(
-        res,
-        'register',
-        input.values,
-        ['That username or email is already registered.'],
-        409
-      );
+      return renderAuthPage(res, 'register', {
+        displayName: '',
+        username: '',
+        email,
+        batchYear: '',
+        affiliations: [],
+        orgTags: [],
+        subjectInterests: []
+      }, ['That username or email is already registered. Please start again with different details.'], 409);
     }
     return next(error);
+  }
+}
+
+// Resend a code only for an active pending registration and enforce a cooldown.
+async function resendVerification(req, res, next) {
+  const email = req.body && typeof req.body.email === 'string'
+    ? req.body.email.trim().toLowerCase()
+    : '';
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return renderAuthPage(res, 'verify', { email }, [
+      'Enter the email address used during registration.'
+    ], 400);
+  }
+  if (process.env.NODE_ENV === 'production' &&
+      (!process.env.EMAIL_VERIFICATION_SECRET ||
+       process.env.EMAIL_VERIFICATION_SECRET.length < 32)) {
+    return next(new Error('EMAIL_VERIFICATION_SECRET must be at least 32 characters in production.'));
+  }
+
+  let mailConfig;
+  try {
+    mailConfig = createSmtpTransport();
+  } catch (error) {
+    console.error(`Email verification is not configured: ${error.message}`);
+    return renderAuthPage(res, 'verify', { email }, [
+      'Email verification is temporarily unavailable. Please try again later.'
+    ], 503);
+  }
+
+  const db = getDatabase(req);
+  const now = Date.now();
+  const code = String(crypto.randomInt(0, 10 ** CODE_BYTES)).padStart(CODE_BYTES, '0');
+  let transaction;
+  try {
+    transaction = await db.transaction('write');
+    const pendingResult = await transaction.execute({
+      sql: `
+        SELECT id, expires_at, last_sent_at
+        FROM pending_registrations WHERE email = ? COLLATE NOCASE LIMIT 1
+      `,
+      args: [email]
+    });
+    const pending = pendingResult.rows[0];
+    if (!pending) {
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'register', {
+        displayName: '',
+        username: '',
+        email,
+        batchYear: '',
+        affiliations: [],
+        orgTags: [],
+        subjectInterests: []
+      }, ['No active registration was found. Please submit the registration form again.'], 400);
+    }
+    if (Number(pending.expires_at) <= now) {
+      await transaction.execute({
+        sql: 'DELETE FROM pending_registrations WHERE id = ?',
+        args: [pending.id]
+      });
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'verify', { email }, [
+        'This registration has expired. Start again to receive a new code.'
+      ], 410);
+    }
+    const waitMs = CODE_RESEND_DELAY_MS - (now - Number(pending.last_sent_at));
+    if (waitMs > 0) {
+      await transaction.commit();
+      transaction = null;
+      return renderAuthPage(res, 'verify', { email }, [
+        `Please wait ${Math.ceil(waitMs / 1000)} seconds before requesting another code.`
+      ], 429);
+    }
+    await transaction.execute({
+      sql: `
+        UPDATE pending_registrations
+        SET verification_hash = ?, attempts = 0, created_at = ?, expires_at = ?, last_sent_at = ?
+        WHERE id = ?
+      `,
+      args: [hashVerificationCode(email, code), now, now + CODE_TTL_MS, now, pending.id]
+    });
+    await transaction.commit();
+    transaction = null;
+  } catch (error) {
+    if (transaction) {
+      await transaction.rollback();
+    }
+    return next(error);
+  }
+
+  try {
+    await sendVerificationCode(email, code, mailConfig);
+    return renderAuthPage(res, 'verify', { email }, [], 200);
+  } catch (error) {
+    console.error(`Could not resend email verification message: ${error.message}`);
+    await db.execute({
+      sql: 'UPDATE pending_registrations SET last_sent_at = ? WHERE email = ?',
+      args: [now - CODE_RESEND_DELAY_MS, email]
+    });
+    return renderAuthPage(res, 'verify', { email }, [
+      'We could not send the verification code. Please request a new code and try again.'
+    ], 503);
   }
 }
 
@@ -380,5 +791,7 @@ module.exports = {
   login,
   showRegister,
   register,
+  verifyRegistration,
+  resendVerification,
   logout
 };

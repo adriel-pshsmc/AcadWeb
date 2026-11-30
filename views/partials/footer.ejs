@@ -1,15 +1,31 @@
-<%# Shared footer explains publication points and optional panel accreditation. %>
+<%# Shared footer describes the archive and explains contribution governance. %>
 <footer class="footer empire-footer">
   <div class="container">
     <%# Bulma columns collapse naturally at mobile widths while retaining clear sections. %>
     <div class="columns is-multiline">
-      <section class="column is-12-mobile is-5-tablet" aria-labelledby="institution-footer-title">
-        <h2 id="institution-footer-title" class="title is-5"><%= institutionName %></h2>
-        <p>Open academic reviewers and collaborative problem-solving for scholars.</p>
+      <section class="column is-12" aria-labelledby="institution-footer-title">
+        <h2 id="institution-footer-title" class="title is-5">La Codex Agham</h2>
+        <p>
+          La Codex Agham ("Codex") is a multidisciplinary open repository built for the
+          open-access sharing of academic reviewers, lecture notes, problem sets, and live
+          discourse regardless of formality. Whether materials are complete or in-progress,
+          it aims to serve scholars of the Batch 2029 of the Philippine Science High School -
+          Main Campus. Codex stands as a student-led archive dedicated to the structured
+          dissemination of STEM and other related knowledge along the batch, while remaining
+          accessible to others across all Pisay campuses.
+        </p>
+        <p>
+          Codex houses the discussions you’re searching for at 11 PM, built by peers who are
+          just as curious and driven as you are. ;)
+        </p>
+        <p>
+          <strong>Note:</strong> As of now, La Codex Agham is an independent initiative
+          affiliated solely with the Kamay Agenda and is not affiliated with the Batch Council.
+        </p>
       </section>
 
       <%# Publication points accrue immediately; accreditation awards the larger balance. %>
-      <section class="column is-12-mobile is-4-tablet" aria-labelledby="points-footer-title">
+      <section class="column is-12-mobile is-6-tablet" aria-labelledby="points-footer-title">
         <h2 id="points-footer-title" class="title is-6">Contribution points</h2>
         <ul>
           <li>Self-written material: 2 on publication + 13 on accreditation</li>
@@ -21,14 +37,14 @@
       </section>
 
       <%# Accreditation requires committee rigor and positive community consensus. %>
-      <section class="column is-12-mobile is-3-tablet" aria-labelledby="accreditation-footer-title">
+      <section class="column is-12-mobile is-6-tablet" aria-labelledby="accreditation-footer-title">
         <h2 id="accreditation-footer-title" class="title is-6">Panel Accreditation</h2>
         <p>A seal requires a panel rubric average of at least 4.0/5.0 and net-positive peer reviews.</p>
         <p>Revision requests never remove a deposit from public view.</p>
       </section>
     </div>
 
-    <p class="has-text-centered"><%= institutionName %> · <%= archiveName %></p>
+    <p class="has-text-centered">An initiative of the Kamay Agenda.</p>
   </div>
 </footer>
 

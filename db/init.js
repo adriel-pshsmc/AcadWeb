@@ -25,8 +25,11 @@ const SCHEMA_STATEMENTS = [
     password_hash TEXT,
     batch_year INTEGER,
     affiliation TEXT,
+    affiliations TEXT NOT NULL DEFAULT '[]',
     org_tags TEXT,
+    subject_interests TEXT NOT NULL DEFAULT '[]',
     cv_bio TEXT,
+    email_verified_at TEXT,
     role TEXT NOT NULL DEFAULT 'scholar' CHECK (role IN ('scholar', 'panel_member')),
     is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
     maker_points INTEGER NOT NULL DEFAULT 0 CHECK (maker_points >= 0),
@@ -34,6 +37,24 @@ const SCHEMA_STATEMENTS = [
     current_maker_title TEXT,
     current_proofreader_title TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS pending_registrations (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    batch_year INTEGER NOT NULL,
+    affiliation TEXT,
+    affiliations TEXT NOT NULL DEFAULT '[]',
+    org_tags TEXT NOT NULL DEFAULT '',
+    subject_interests TEXT NOT NULL DEFAULT '[]',
+    verification_hash TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    last_sent_at INTEGER NOT NULL
   )`,
 
   // Papers publish immediately; review_status records optional accreditation state.
@@ -294,14 +315,23 @@ async function recalculateAllUserStandings(db) {
   }
 }
 
-// Add new authorization columns to existing databases without rebuilding users.
-async function ensureAdminColumn(db) {
+// Add new user-profile columns to existing databases without rebuilding users.
+async function ensureUserColumns(db) {
   const result = await db.execute({ sql: 'PRAGMA table_info(users)', args: [] });
-  if (!result.rows.some((column) => column.name === 'is_admin')) {
-    await db.execute({
-      sql: 'ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1))',
-      args: []
-    });
+  const columns = new Set(result.rows.map((column) => column.name));
+  const additions = [
+    ['is_admin', 'INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1))'],
+    ['affiliations', "TEXT NOT NULL DEFAULT '[]'"],
+    ['subject_interests', "TEXT NOT NULL DEFAULT '[]'"],
+    ['email_verified_at', 'TEXT']
+  ];
+  for (const [name, definition] of additions) {
+    if (!columns.has(name)) {
+      await db.execute({
+        sql: `ALTER TABLE users ADD COLUMN ${name} ${definition}`,
+        args: []
+      });
+    }
   }
 }
 
@@ -351,7 +381,7 @@ async function initializeDatabase(databasePath) {
       for (const schemaSql of SCHEMA_STATEMENTS) {
         await transaction.execute({ sql: schemaSql, args: [] });
       }
-      await ensureAdminColumn(transaction);
+      await ensureUserColumns(transaction);
       await seedCatalogs(transaction);
       await recalculateAllUserStandings(transaction);
 

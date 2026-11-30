@@ -79,7 +79,9 @@ async function showHome(req, res, next) {
            CASE WHEN paper.is_anonymous = 1
              THEN COALESCE(paper.anon_alias, 'Anonymous Scholar')
              ELSE author.display_name
-           END AS public_author_name
+           END AS public_author_name,
+           CASE WHEN paper.is_anonymous = 1 THEN NULL ELSE author.username
+             END AS public_author_username
     FROM papers paper
     JOIN users author ON author.id = paper.author_id
     WHERE (? IS NULL OR paper.track = ?)

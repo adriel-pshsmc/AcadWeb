@@ -222,7 +222,14 @@
                 <header class="paper-review-card__header">
                   <h3 class="title is-5"><%= review.verdict === 'positive' ? 'Positive review' : 'Revision requested' %></h3>
                   <p>
-                    <%= review.public_reviewer_name %> ·
+                    <% if (review.public_reviewer_username) { %>
+                      <a href="/scholar/<%= encodeURIComponent(review.public_reviewer_username) %>">
+                        <%= review.public_reviewer_name %>
+                      </a>
+                    <% } else { %>
+                      <%= review.public_reviewer_name %>
+                    <% } %>
+                    ·
                     Accuracy <%= review.rubric_accuracy %>/5 ·
                     Clarity <%= review.rubric_clarity %>/5
                   </p>
@@ -244,7 +251,12 @@
             <% panelEvaluations.forEach(function (evaluation) { %>
               <article class="panel-evaluation">
                 <h3 class="title is-5"><%= evaluation.decision === 'qualified' ? 'Accreditation awarded' : 'Revision recommended' %></h3>
-                <p><%= evaluation.panelist_name %> · <%= evaluation.org_affiliation %></p>
+                <p>
+                  <a href="/scholar/<%= encodeURIComponent(evaluation.panelist_username) %>">
+                    <%= evaluation.panelist_name %>
+                  </a>
+                  · <%= evaluation.org_affiliation %>
+                </p>
                 <ul>
                   <li>Rigor: <%= evaluation.score_rigor %>/5</li>
                   <li>Clarity: <%= evaluation.score_clarity %>/5</li>

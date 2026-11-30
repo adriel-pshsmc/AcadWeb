@@ -4,9 +4,10 @@
 const express = require('express');
 const profileController = require('../controllers/profileController');
 
-// Keep the bio write separate from the public profile URL.
+// Keep owner-only profile and legacy bio writes on explicit POST routes.
 const router = express.Router();
 router.get('/:username', profileController.showProfile);
+router.post('/:username/edit', profileController.updateProfile);
 router.post('/:username/bio', profileController.updateBio);
 
 // Export the modular profile router for app.js.

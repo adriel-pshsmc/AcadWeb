@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <%# Shared head applies the saved theme, responsive styles, and LaTeX support. %>
-    <%- include('partials/head', { pageTitle: (mode === 'login' ? 'Sign in' : 'Register') + ' | ' + archiveName }) %>
+    <%- include('partials/head', { pageTitle: (mode === 'login' ? 'Sign in' : mode === 'verify' ? 'Verify email' : 'Register') + ' | ' + archiveName }) %>
   </head>
   <body>
     <%# Shared navigation changes between auth links and the signed-in profile. %>
@@ -13,10 +13,12 @@
       <div class="container" style="max-width: 42rem;">
         <header class="empire-header">
           <p class="eyebrow"><%= institutionName %></p>
-          <h1 class="title"><%= mode === 'login' ? 'Scholar sign in' : 'Create a scholar account' %></h1>
+          <h1 class="title"><%= mode === 'login' ? 'Scholar sign in' : mode === 'verify' ? 'Verify your email' : 'Create a scholar account' %></h1>
           <p>
             <%= mode === 'login'
               ? 'Sign in to contribute to the archive and problem forum.'
+              : mode === 'verify'
+                ? 'Enter the six-digit code sent to your email address to create your account.'
               : 'Register to deposit reviewers and join problem discussions.' %>
           </p>
         </header>
@@ -53,6 +55,29 @@
             <button class="button is-primary" type="submit">Sign in</button>
             <p class="help">New to <%= archiveName %>? <a href="/auth/register">Create an account</a>.</p>
           </form>
+        <% } else if (mode === 'verify') { %>
+          <section class="empire-card">
+            <p class="mb-4">Your account is not created until your email address is confirmed.</p>
+            <form action="/auth/register/verify" method="post">
+              <div class="field">
+                <label class="label" for="verify-email">Email</label>
+                <input class="input" id="verify-email" name="email" type="email"
+                       value="<%= formValues.email %>" maxlength="254" autocomplete="email" required>
+              </div>
+              <div class="field">
+                <label class="label" for="verification-code">Six-digit code</label>
+                <input class="input" id="verification-code" name="code" type="text"
+                       inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
+                       autocomplete="one-time-code" required>
+              </div>
+              <button class="button is-primary" type="submit">Verify email and create account</button>
+            </form>
+            <form action="/auth/register/resend" method="post" class="mt-4">
+              <input type="hidden" name="email" value="<%= formValues.email %>">
+              <button class="button is-light" type="submit">Resend verification code</button>
+            </form>
+            <p class="help mt-3">Codes expire after 10 minutes. A new code can be requested once per minute.</p>
+          </section>
         <% } else { %>
           <%# Registration exposes only scholar profile fields and never a role selector. %>
           <form class="empire-card" action="/auth/register" method="post">
@@ -89,11 +114,13 @@
               <p class="help">Enter your graduating batch year.</p>
             </div>
             <div class="field">
-              <label class="label" for="auth-affiliation">Affiliation (optional)</label>
+              <label class="label" for="auth-affiliations">Affiliations (optional)</label>
               <div class="control">
-                <input class="input" id="auth-affiliation" name="affiliation" type="text"
-                       value="<%= formValues.affiliation %>" maxlength="120">
+                <textarea class="textarea" id="auth-affiliations" name="affiliations" rows="3"
+                          maxlength="1200"
+                          placeholder="Enter one custom affiliation per line."><%= formValues.affiliationsText || '' %></textarea>
               </div>
+              <p class="help">Up to 10 custom affiliations, each 120 characters or fewer.</p>
             </div>
 
             <%# Repeated checkbox values are allow-listed and stored as comma-separated tags. %>
@@ -107,6 +134,17 @@
                 </label>
               <% }); %>
               <p class="help">Tags describe affiliations only and do not grant panel-member access.</p>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend class="label">Subject interests (optional)</legend>
+              <% subjectInterests.forEach(function (interest) { %>
+                <label class="checkbox is-block">
+                  <input type="checkbox" name="subject_interests" value="<%= interest %>"
+                         <%= formValues.subjectInterests.includes(interest) ? 'checked' : '' %>>
+                  <%= interest %>
+                </label>
+              <% }); %>
             </fieldset>
 
             <div class="field">
@@ -123,7 +161,8 @@
                        minlength="8" maxlength="128" autocomplete="new-password" required>
               </div>
             </div>
-            <button class="button is-primary" type="submit">Create account</button>
+            <p class="help">Affiliations and subject interests appear on your public scholar profile. Your email stays private.</p>
+            <button class="button is-primary" type="submit">Send verification code</button>
             <p class="help">Already registered? <a href="/auth/login">Sign in</a>.</p>
           </form>
         <% } %>

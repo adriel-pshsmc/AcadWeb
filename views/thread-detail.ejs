@@ -28,7 +28,17 @@
               <% } %>
             </div>
             <h1 class="title is-2"><%= thread.title %></h1>
-            <p class="thread-detail-author">Started by <%= thread.public_author_name %> · <%= thread.created_at %></p>
+            <p class="thread-detail-author">
+              Started by
+              <% if (thread.public_author_username) { %>
+                <a href="/scholar/<%= encodeURIComponent(thread.public_author_username) %>">
+                  <%= thread.public_author_name %>
+                </a>
+              <% } else { %>
+                <%= thread.public_author_name %>
+              <% } %>
+              · <%= thread.created_at %>
+            </p>
           </header>
 
           <%# Escaped text preserves user content while KaTeX renders math delimiters in its text nodes. %>
@@ -75,7 +85,18 @@
               <article class="empire-card thread-comment <%= comment.is_verified_solution ? 'thread-comment--verified' : '' %>"
                        id="comment-<%= comment.id %>">
                 <header class="thread-comment-header">
-                  <p><strong><%= comment.public_author_name %></strong> · <%= comment.created_at %></p>
+                  <p>
+                    <strong>
+                      <% if (comment.public_author_username) { %>
+                        <a href="/scholar/<%= encodeURIComponent(comment.public_author_username) %>">
+                          <%= comment.public_author_name %>
+                        </a>
+                      <% } else { %>
+                        <%= comment.public_author_name %>
+                      <% } %>
+                    </strong>
+                    · <%= comment.created_at %>
+                  </p>
                   <% if (comment.is_verified_solution) { %>
                     <span class="status-qualified" role="status">Verified solution</span>
                   <% } %>

@@ -218,7 +218,15 @@
                   <h3 class="title is-4"><a href="/forum/<%= thread.id %>"><%= thread.title %></a></h3>
                   <p class="thread-body forum-thread-preview"><%= thread.body_markdown %></p>
                   <p class="forum-thread-meta">
-                    Started by <%= thread.public_author_name %> · <%= thread.comment_count %> reply/replies
+                    Started by
+                    <% if (thread.public_author_username) { %>
+                      <a href="/scholar/<%= encodeURIComponent(thread.public_author_username) %>">
+                        <%= thread.public_author_name %>
+                      </a>
+                    <% } else { %>
+                      <%= thread.public_author_name %>
+                    <% } %>
+                    · <%= thread.comment_count %> reply/replies
                   </p>
                 </div>
               </article>

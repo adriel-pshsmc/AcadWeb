@@ -370,6 +370,13 @@ pre,
   white-space: pre-wrap;
 }
 
+.scholar-profile-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
 .scholar-publication-list,
 .scholar-title-ladder {
   margin: 0.75rem 0 0;

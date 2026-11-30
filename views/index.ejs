@@ -133,7 +133,17 @@
                       <span class="tag"><%= item.categoryLabel %></span>
                     </div>
                     <h3 class="title is-4"><a href="/papers/<%= item.id %>"><%= item.title %></a></h3>
-                    <p class="home-feed-author">By <%= item.public_author_name %> · <%= item.discipline %></p>
+                    <p class="home-feed-author">
+                      By
+                      <% if (item.public_author_username) { %>
+                        <a href="/scholar/<%= encodeURIComponent(item.public_author_username) %>">
+                          <%= item.public_author_name %>
+                        </a>
+                      <% } else { %>
+                        <%= item.public_author_name %>
+                      <% } %>
+                      · <%= item.discipline %>
+                    </p>
                     <p class="home-feed-summary"><%= item.abstract %></p>
                     <div class="home-card-footer">
                       <span class="home-points-label"><%= item.pointLabel %></span>
@@ -159,7 +169,16 @@
                       <span class="tag"><%= item.discipline %></span>
                     </div>
                     <h3 class="title is-4"><a href="/forum/<%= item.id %>"><%= item.title %></a></h3>
-                    <p class="home-feed-author">Started by <%= item.public_author_name %></p>
+                    <p class="home-feed-author">
+                      Started by
+                      <% if (item.public_author_username) { %>
+                        <a href="/scholar/<%= encodeURIComponent(item.public_author_username) %>">
+                          <%= item.public_author_name %>
+                        </a>
+                      <% } else { %>
+                        <%= item.public_author_name %>
+                      <% } %>
+                    </p>
                     <p class="home-feed-summary home-thread-body"><%= item.body_markdown %></p>
                     <div class="home-card-footer">
                       <span><%= item.comment_count %> discussion reply/replies</span>

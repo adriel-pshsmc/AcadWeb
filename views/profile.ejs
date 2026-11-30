@@ -14,17 +14,28 @@
         <header class="empire-header">
           <p class="eyebrow"><%= institutionName %> · Scholar Curriculum Vitae</p>
           <h1 class="title"><%= profile.display_name %></h1>
-          <p>
-            <span>PSHS-MC Batch <%= profile.batch_year || 'Not specified' %></span>
-            <% if (profile.affiliation) { %>
-              <span> · <%= profile.affiliation %></span>
-            <% } %>
-          </p>
+          <p>PSHS-MC Batch <%= profile.batch_year || 'Not specified' %></p>
+          <% if (affiliations.length > 0) { %>
+            <p class="scholar-profile-tags" aria-label="Affiliations">
+              <span class="has-text-weight-semibold">Affiliations:</span>
+              <% affiliations.forEach(function (affiliation) { %>
+                <span class="tag"><%= affiliation %></span>
+              <% }); %>
+            </p>
+          <% } %>
+          <% if (subjectInterests.length > 0) { %>
+            <p class="scholar-profile-tags" aria-label="Subject interests">
+              <span class="has-text-weight-semibold">Subject interests:</span>
+              <% subjectInterests.forEach(function (interest) { %>
+                <span class="tag is-light"><%= interest %></span>
+              <% }); %>
+            </p>
+          <% } %>
         </header>
 
-        <%# Report a successful owner-only bio update without echoing query text. %>
-        <% if (bioUpdated) { %>
-          <div class="notification is-success is-light" role="status">Research bio saved.</div>
+        <%# Report successful public-profile edits without echoing query text. %>
+        <% if (profileUpdated || bioUpdated) { %>
+          <div class="notification is-success is-light" role="status">Scholar profile saved.</div>
         <% } %>
 
         <%# Keep the CV and committee crest in the left column. %>
@@ -48,7 +59,7 @@
               </section>
             <% } %>
 
-            <%# The bio is public text; only its owner receives the edit form. %>
+            <%# The research bio remains public while edits stay owner-only. %>
             <section class="empire-card mb-5" aria-labelledby="research-bio-title">
               <h2 class="empire-card__heading" id="research-bio-title">Research Bio</h2>
               <% if (bioErrors.length > 0) { %>
@@ -61,25 +72,65 @@
                 </div>
               <% } %>
 
-              <% if (isOwner) { %>
-                <form action="/scholar/<%= encodeURIComponent(profile.username) %>/bio" method="post">
-                  <div class="field">
-                    <label class="label" for="profile-bio">Research interests and biography</label>
-                    <div class="control">
-                      <textarea class="textarea" id="profile-bio" name="cv_bio" rows="8"
-                                maxlength="5000"
-                                placeholder="Describe your research interests, projects, and academic background."><%= profile.cv_bio || '' %></textarea>
-                    </div>
-                    <p class="help">Up to 5,000 characters. Leave blank to clear your bio.</p>
-                  </div>
-                  <button class="button is-primary" type="submit">Save research bio</button>
-                </form>
-              <% } else if (profile.cv_bio) { %>
+              <% if (profile.cv_bio) { %>
                 <div class="content scholar-profile-bio"><p><%= profile.cv_bio %></p></div>
               <% } else { %>
                 <p class="has-text-grey">No research bio has been added.</p>
               <% } %>
             </section>
+
+            <% if (isOwner) { %>
+              <section class="empire-card mb-5" aria-labelledby="edit-profile-title">
+                <h2 class="empire-card__heading" id="edit-profile-title">Edit Scholar Profile</h2>
+                <p class="help">Profile details, affiliations, interests, and biography are public. Email remains private.</p>
+                <% if (profileErrors.length > 0) { %>
+                  <div class="notification is-danger is-light" role="alert">
+                    <ul>
+                      <% profileErrors.forEach(function (error) { %>
+                        <li><%= error %></li>
+                      <% }); %>
+                    </ul>
+                  </div>
+                <% } %>
+                <form action="/scholar/<%= encodeURIComponent(profile.username) %>/edit" method="post">
+                  <div class="field">
+                    <label class="label" for="profile-display-name">Display name</label>
+                    <input class="input" id="profile-display-name" name="display_name"
+                           value="<%= editValues.displayName %>" maxlength="100" required>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="profile-batch-year">PSHS-MC batch year</label>
+                    <input class="input" id="profile-batch-year" name="batch_year" type="number"
+                           value="<%= editValues.batchYear %>" min="2000" max="2100" step="1" required>
+                  </div>
+                  <div class="field">
+                    <label class="label" for="profile-affiliations">Affiliations</label>
+                    <textarea class="textarea" id="profile-affiliations" name="affiliations"
+                              rows="4" maxlength="1200"
+                              placeholder="Enter one custom affiliation per line."><%= editValues.affiliationsText %></textarea>
+                    <p class="help">Up to 10 affiliations; each may be 120 characters. Leave blank to clear.</p>
+                  </div>
+                  <fieldset class="field">
+                    <legend class="label">Subject interests</legend>
+                    <% subjectInterestOptions.forEach(function (interest) { %>
+                      <label class="checkbox is-block">
+                        <input type="checkbox" name="subject_interests" value="<%= interest %>"
+                               <%= editValues.subjectInterests.includes(interest) ? 'checked' : '' %>>
+                        <%= interest %>
+                      </label>
+                    <% }); %>
+                  </fieldset>
+                  <div class="field">
+                    <label class="label" for="profile-bio">Research interests and biography</label>
+                    <textarea class="textarea" id="profile-bio" name="cv_bio" rows="8"
+                              maxlength="5000"
+                              placeholder="Describe your research interests, projects, and academic background."><%= editValues.cvBio %></textarea>
+                    <p class="help">Up to 5,000 characters. Leave blank to clear your bio.</p>
+                  </div>
+                  <button class="button is-primary" type="submit">Save scholar profile</button>
+                </form>
+              </section>
+            <% } %>
 
             <%# All non-anonymous deposits are public; their seal state is shown per record. %>
             <section class="empire-card mb-5" aria-labelledby="academic-publications-title">

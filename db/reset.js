@@ -9,6 +9,7 @@ const DEFAULT_DATABASE_PATH = path.join(__dirname, 'archive.db');
 const SAMPLE_TURSO_URL = 'libsql://your-db-name.turso.io';
 const SAMPLE_TURSO_TOKEN = 'your_turso_auth_token_here';
 const RESET_TABLES = [
+  'pending_registrations',
   'attachments',
   'comments',
   'peer_reviews',
