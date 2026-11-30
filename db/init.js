@@ -1,5 +1,6 @@
-'use strict';
+'use strict'; require('dotenv').config();
 
+// Load local environment values before opening the SQLite database.
 // Node's filesystem and path helpers ensure the database directory exists and
 // keep the default database location independent of the process working directory.
 const fs = require('node:fs');

@@ -42,34 +42,34 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Constant / function / schema |
 |---|---|
-| 1–23 | Runtime imports, taxonomy/standing imports, and default `db/archive.db` path |
-| 25–162 | `SCHEMA_STATEMENTS` — prepared DDL definitions for all database tables |
-| 27–43 | `users` table: account, role, affiliation, profile, and separate point totals |
-| 46–70 | `papers` table: track/category, archive metadata, review state, files, and anonymity |
-| 74–87 | `peer_reviews` table: verdict, rubric scores, feedback, and verified-helpful flag |
-| 91–103 | `panel_evaluations` table: committee rubric, decision, affiliation, and remarks |
-| 106–116 | `threads` table: standalone discipline discussions and solved/anonymity state |
-| 119–131 | `comments` table: paper or thread reply, with exactly one target required |
-| 135–144 | `titles_catalog` table: separate maker and proofreader thresholds |
-| 147–153 | `badges` table: reusable badge metadata |
-| 156–162 | `user_badges` table: unique user/badge awards |
-| 166–249 | `prepareSeedStatements(db)` — prepared statements for every seed lookup and write |
-| 252–303 | `SAMPLE_USERS` — non-login demo scholar and panel-member records |
-| 307–315 | `SAMPLE_TITLES` — maker and proofreader title thresholds/perks |
-| 318–322 | `SAMPLE_BADGES` — badge catalog examples |
-| 326–411 | `SAMPLE_PAPERS` — both tracks across qualified, pending, and revision states |
-| 415–426 | `SAMPLE_PEER_REVIEWS` — positive, pending, and revision-requesting feedback examples |
-| 430–433 | `SAMPLE_PANEL_EVALUATIONS` — qualifying committee evaluations |
-| 436–464 | `SAMPLE_THREADS` — standalone forum examples |
-| 468–496 | `SAMPLE_COMMENTS` — paper discussion and thread replies/verified solution |
-| 499–503 | `SAMPLE_USER_BADGES` — example user-to-badge awards |
-| 507–514 | `requireUserId(statements, username)` — resolves a sample user or throws |
-| 516–524 | `requirePaperId(statements, paperIds, paperKey)` — resolves a seeded paper or throws |
-| 526–546 | `validateSeedTaxonomy()` — checks sample disciplines and categories against `config/taxonomy.js` |
-| 548–668 | `seedDatabase(db)` — inserts demo records in foreign-key dependency order |
-| 670–705 | `initializeDatabase(databasePath)` — enables foreign keys, seeds in a transaction, then recalculates sample standings |
-| 709–712 | Direct-execution guard — initializes the default database and reports its path |
-| 716–718 | `module.exports` — exports `initializeDatabase` for setup scripts and tests |
+| 1–24 | Dotenv initialization, runtime imports, taxonomy/standing imports, and default `db/archive.db` path |
+| 26–163 | `SCHEMA_STATEMENTS` — prepared DDL definitions for all database tables |
+| 28–44 | `users` table: account, role, affiliation, profile, and separate point totals |
+| 47–71 | `papers` table: track/category, archive metadata, review state, files, and anonymity |
+| 75–88 | `peer_reviews` table: verdict, rubric scores, feedback, and verified-helpful flag |
+| 92–104 | `panel_evaluations` table: committee rubric, decision, affiliation, and remarks |
+| 107–117 | `threads` table: standalone discipline discussions and solved/anonymity state |
+| 120–132 | `comments` table: paper or thread reply, with exactly one target required |
+| 136–145 | `titles_catalog` table: separate maker and proofreader thresholds |
+| 148–154 | `badges` table: reusable badge metadata |
+| 157–163 | `user_badges` table: unique user/badge awards |
+| 167–250 | `prepareSeedStatements(db)` — prepared statements for every seed lookup and write |
+| 253–304 | `SAMPLE_USERS` — non-login demo scholar and panel-member records |
+| 308–316 | `SAMPLE_TITLES` — maker and proofreader title thresholds/perks |
+| 319–323 | `SAMPLE_BADGES` — badge catalog examples |
+| 327–412 | `SAMPLE_PAPERS` — both tracks across qualified, pending, and revision states |
+| 416–427 | `SAMPLE_PEER_REVIEWS` — positive, pending, and revision-requesting feedback examples |
+| 431–434 | `SAMPLE_PANEL_EVALUATIONS` — qualifying committee evaluations |
+| 437–465 | `SAMPLE_THREADS` — standalone forum examples |
+| 469–497 | `SAMPLE_COMMENTS` — paper discussion and thread replies/verified solution |
+| 500–504 | `SAMPLE_USER_BADGES` — example user-to-badge awards |
+| 508–515 | `requireUserId(statements, username)` — resolves a sample user or throws |
+| 517–525 | `requirePaperId(statements, paperIds, paperKey)` — resolves a seeded paper or throws |
+| 527–547 | `validateSeedTaxonomy()` — checks sample disciplines and categories against `config/taxonomy.js` |
+| 549–669 | `seedDatabase(db)` — inserts demo records in foreign-key dependency order |
+| 671–706 | `initializeDatabase(databasePath)` — enables foreign keys, seeds in a transaction, then recalculates sample standings |
+| 710–713 | Direct-execution guard — initializes the default database and reports its path |
+| 717–719 | `module.exports` — exports `initializeDatabase` for setup scripts and tests |
 
 #### Purpose & Data Flow
 
@@ -136,21 +136,21 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–27 | Runtime dependencies, feature router imports, and taxonomy imports |
-| 29–36 | Database path check, `better-sqlite3` connection, and foreign-key activation |
-| 39–50 | Session-secret configuration; production requires a configured secret |
-| 52–56 | Express app creation, EJS setup, and shared `app.locals.db` |
-| 59–66 | Static public/upload directories and URL-encoded/JSON parsers |
-| 68–80 | `express-session` cookie and session middleware configuration |
-| 82–91 | Global `res.locals` branding, current user, and taxonomy values |
-| 92–101 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
-| 103–107 | `routeMounts` list for remaining paper placeholder paths |
-| 109–115 | Mount functional homepage, paper, panel, forum, auth, and profile routes |
-| 117–119 | Loop mounting remaining modular placeholders |
-| 122–124 | Exact `/` placeholder |
-| 127–129 | Catch-all 404 response |
-| 131–136 | `PORT` selection (default `3001`) and unconditional `app.listen(PORT, '0.0.0.0', ...)` startup |
-| 138–142 | `module.exports` — exposes the running Express app and SQLite connection |
+| 1–28 | Strict mode, dotenv initialization, runtime dependencies, feature router imports, and taxonomy imports |
+| 30–37 | Database path check, `better-sqlite3` connection, and foreign-key activation |
+| 40–51 | Session-secret configuration; production requires a configured secret |
+| 53–57 | Express app creation, EJS setup, and shared `app.locals.db` |
+| 60–67 | Static public/upload directories and URL-encoded/JSON parsers |
+| 69–81 | `express-session` cookie and session middleware configuration |
+| 83–92 | Global `res.locals` branding, current user, and taxonomy values |
+| 93–102 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
+| 104–108 | `routeMounts` list for remaining paper placeholder paths |
+| 110–116 | Mount functional homepage, paper, panel, forum, auth, and profile routes |
+| 118–120 | Loop mounting remaining modular placeholders |
+| 123–125 | Exact `/` placeholder |
+| 128–130 | Catch-all 404 response |
+| 132–137 | `PORT` selection (default `3001`) and unconditional `app.listen(PORT, '0.0.0.0', ...)` startup |
+| 139–143 | `module.exports` — exposes the running Express app and SQLite connection |
 
 #### Purpose & Data Flow
 
@@ -165,6 +165,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - SQLite foreign-key enforcement is enabled on the application connection.
 - Startup fails explicitly if `db/archive.db` is absent or cannot be opened; the existing database was verified with `integrity_check`, `foreign_key_check`, and all required tables.
 - The listener is not hidden behind a `require.main` condition, and binding to `0.0.0.0` makes the configured port reachable beyond loopback interfaces.
+- `dotenv` loads local `.env` values before runtime dependencies are initialized; Vercel-provided environment variables remain available through `process.env`.
 - Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
 - Paper lifecycle, forum, panel, auth, and profile routes use session identity and controller checks; remaining placeholders do not perform writes, and unknown paths return 404.
@@ -177,20 +178,25 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File and lines | Purpose |
 |---|---|
-| `package.json` 1–13 | Defines `npm run dev`, `npm run init-db`, and the runtime dependencies |
-| `package-lock.json` 1–1080 | Pins the resolved npm dependency tree for repeatable installation; no functions |
-| `.gitignore` 1–2 | Excludes installed `node_modules/` contents from source changes |
+| `package.json` 1–14 | Defines `npm run dev`, `npm run init-db`, and the runtime dependencies, including `dotenv` |
+| `package-lock.json` 1–1096 | Pins the resolved npm dependency tree for repeatable installation; no functions |
+| `.gitignore` 1–7 | Excludes installed dependencies, local environment files, and `db/archive.db` |
+| `.env.example` 1–5 | Safe-to-commit local environment template with placeholder values |
+| `.env` 1–5 | Local environment values; ignored by Git and currently contains placeholders |
 
 #### Purpose & Data Flow
 
 - `package.json` is the direct dependency manifest used by npm; `package-lock.json` records exact transitive resolutions.
+- `dotenv` reads `.env` for local runs. `.env.example` documents the five required variable names and placeholder values; replace placeholders locally only.
 - `npm run dev` starts `app.js`, which listens on `PORT` or defaults to port `3001`.
 - `npm run init-db` runs `db/init.js` to create the schema and seed repeat-safe sample records in `db/archive.db`.
+- `.env`, `.env.local`, and `/db/archive.db` are ignored; `.env.example` remains available to copy when setting up a new environment.
 - `node_modules/` is generated from those manifests and is not source-controlled.
 
 #### Governance/Guardrail Verification
 
 - Runtime dependencies include the locked Express/EJS/session/SQLite stack and Multer for multipart file parsing.
+- No real Turso or Vercel credentials are stored in the template; local secret files and the mutable database are excluded from Git.
 - No forbidden framework, ORM, schema-validation library, JWT, or container dependency is introduced.
 
 ## Prompt 2.1 — Empire Journal Theme

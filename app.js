@@ -1,5 +1,6 @@
-'use strict';
+'use strict'; require('dotenv').config();
 
+// Load local environment values before app clients and middleware initialize.
 // Core modules resolve stable project paths and provide a non-persistent
 // development-only session secret when an environment secret is not configured.
 const crypto = require('node:crypto');

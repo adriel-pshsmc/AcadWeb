@@ -1,2 +1,7 @@
 # Installed npm dependencies are recreated from package.json and package-lock.json.
 node_modules/
+
+# Keep local credentials and the mutable SQLite database out of version control.
+.env
+.env.local
+/db/archive.db
