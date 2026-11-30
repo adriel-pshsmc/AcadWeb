@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <%# Shared head applies the archive theme, responsive styles, and KaTeX renderer. %>
+    <%- include('partials/head', { pageTitle: archiveName + ' | Open Archive' }) %>
+  </head>
+  <body>
+    <%# Keep homepage navigation and theme controls consistent across the MPA. %>
+    <%- include('partials/navbar') %>
+
+    <%# The symmetrical Empire masthead introduces the search-first archive. %>
+    <main>
+      <section class="section home-search-section">
+        <div class="container">
+          <header class="empire-header home-search-header">
+            <p class="eyebrow">[INSTITUTION_NAME] · Open Academic &amp; Olympiad Archive</p>
+            <h1 class="title">Search the archive. Solve together.</h1>
+            <p>Find deposited reviewers and active problem discussions in one place.</p>
+          </header>
+
+          <%# Filter pills preserve the current text and discipline search. %>
+          <nav class="filter-pills home-filter-pills" aria-label="Archive search filters">
+            <% homeFilters.forEach(function (filter) { %>
+              <a class="button <%= search.filter === filter.value ? 'is-primary' : 'is-light' %>"
+                 href="/?filter=<%= encodeURIComponent(filter.value) %>&amp;q=<%= encodeURIComponent(search.term) %>&amp;discipline=<%= encodeURIComponent(search.discipline || '') %>"
+                 <%= search.filter === filter.value ? 'aria-current="page"' : '' %>>
+                <%= filter.label %>
+              </a>
+            <% }); %>
+          </nav>
+
+          <%# Search uses the same canonical grouped discipline list as the deposit form. %>
+          <form class="home-search-form empire-card" action="/" method="get" role="search">
+            <input type="hidden" name="filter" value="<%= search.filter %>">
+            <div class="field home-search-query">
+              <label class="label" for="archive-query">Search papers and problems</label>
+              <div class="control">
+                <input class="input is-large" id="archive-query" name="q" type="search"
+                       value="<%= search.term %>"
+                       placeholder="Search a topic, reviewer, theorem, or problem..."
+                       maxlength="200">
+              </div>
+            </div>
+            <div class="field home-search-discipline">
+              <label class="label" for="archive-discipline">Discipline</label>
+              <div class="control">
+                <div class="select is-fullwidth is-large">
+                  <select id="archive-discipline" name="discipline">
+                    <option value="">All academic subjects and Olympiads</option>
+                    <optgroup label="Academic subjects">
+                      <% academicSubjects.forEach(function (subject) { %>
+                        <option value="<%= subject %>"
+                          <%= search.discipline === subject ? 'selected' : '' %>>
+                          <%= subject %>
+                        </option>
+                      <% }); %>
+                    </optgroup>
+                    <optgroup label="International Olympiads">
+                      <% olympiads.forEach(function (event) { %>
+                        <option value="<%= event.code %>"
+                          <%= search.discipline === event.code ? 'selected' : '' %>>
+                          <%= event.code %> — <%= event.name %>
+                        </option>
+                      <% }); %>
+                    </optgroup>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <button class="button is-primary is-large home-search-submit" type="submit">Search</button>
+          </form>
+
+          <%# Quick links keep standalone discussion and manuscript submission distinct. %>
+          <div class="home-quick-links">
+            <a href="/forum">Browse the discipline forum</a>
+            <a href="/compose">Deposit a reviewer</a>
+          </div>
+        </div>
+      </section>
+
+      <%# A single timestamp-sorted stream mixes academic papers and active problem threads. %>
+      <section class="section home-live-section" aria-labelledby="live-stream-title">
+        <div class="container">
+          <div class="home-live-heading">
+            <div>
+              <p class="eyebrow">Recent activity</p>
+              <h2 class="title is-2" id="live-stream-title">Hybrid Live Stream</h2>
+            </div>
+            <p><%= feed.length %> result(s)</p>
+          </div>
+
+          <% if (feed.length === 0) { %>
+            <div class="empire-card home-empty-state">
+              <h3 class="title is-4">No matching activity yet</h3>
+              <p>Try a different search or open the forum to start a standalone problem thread.</p>
+            </div>
+          <% } %>
+
+          <div class="home-feed-grid">
+            <% feed.forEach(function (item) { %>
+              <% if (item.kind === 'paper') { %>
+                <%# Paper cards show archival metadata, thumbnail, earned/potential points, and status. %>
+                <article class="empire-card home-feed-card home-paper-card">
+                  <a class="home-feed-card__media" href="/papers/<%= item.id %>"
+                     aria-label="Open reviewer: <%= item.title %>">
+                    <% if (item.thumbnail_path) { %>
+                      <img src="/uploads/<%= item.thumbnail_path %>"
+                           alt="Thumbnail for <%= item.title %>" loading="lazy">
+                    <% } else { %>
+                      <span class="home-thumbnail-placeholder" aria-hidden="true">Reviewer</span>
+                    <% } %>
+                  </a>
+                  <div class="home-feed-card__content">
+                    <div class="home-card-badges">
+                      <span class="tag <%= item.track === 'olympiad' ? 'badge-olympiad' : 'badge-academic' %>">
+                        <%= item.track === 'olympiad' ? 'Olympiad' : 'Academic G7–10' %>
+                      </span>
+                      <span class="tag"><%= item.categoryLabel %></span>
+                    </div>
+                    <h3 class="title is-4"><a href="/papers/<%= item.id %>"><%= item.title %></a></h3>
+                    <p class="home-feed-author">By <%= item.public_author_name %> · <%= item.discipline %></p>
+                    <p class="home-feed-summary"><%= item.abstract %></p>
+                    <div class="home-card-footer">
+                      <span class="home-points-label"><%= item.pointLabel %></span>
+                      <% if (item.review_status === 'qualified') { %>
+                        <span class="status-qualified">Qualified</span>
+                      <% } else if (item.review_status === 'needs_revision') { %>
+                        <span class="status-revision">Revision requested</span>
+                      <% } else { %>
+                        <span class="status-pending">Needs peer review</span>
+                      <% } %>
+                    </div>
+                  </div>
+                </article>
+              <% } else { %>
+                <%# Active standalone problem cards link to their LaTeX-capable discussion. %>
+                <article class="empire-card home-feed-card home-thread-card">
+                  <div class="home-thread-mark" aria-hidden="true">?</div>
+                  <div class="home-feed-card__content">
+                    <div class="home-card-badges">
+                      <span class="tag <%= item.track === 'olympiad' ? 'badge-olympiad' : 'badge-academic' %>">
+                        <%= item.track === 'olympiad' ? 'Olympiad problem' : 'Academic problem' %>
+                      </span>
+                      <span class="tag"><%= item.discipline %></span>
+                    </div>
+                    <h3 class="title is-4"><a href="/forum/<%= item.id %>"><%= item.title %></a></h3>
+                    <p class="home-feed-author">Started by <%= item.public_author_name %></p>
+                    <p class="home-feed-summary home-thread-body"><%= item.body_markdown %></p>
+                    <div class="home-card-footer">
+                      <span><%= item.comment_count %> discussion reply/replies</span>
+                      <span class="status-pending">Active problem thread</span>
+                    </div>
+                  </div>
+                </article>
+              <% } %>
+            <% }); %>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <%# Shared footer communicates point weights and the panel qualification rule. %>
+    <%- include('partials/footer') %>
+  </body>
+</html>

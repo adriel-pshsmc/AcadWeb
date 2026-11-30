@@ -645,3 +645,158 @@ This file defines constants only; it has no functions, request inputs, database 
 - It also confirmed that no-review qualification is rejected, a below-threshold rubric cannot qualify, a revision request is accepted with remarks, and peer-triggered revision revokes previously qualified maker points.
 - JavaScript syntax checks and panel-docket EJS rendering passed; the rendered page contains all six supported organization tags and the expected sliders/consensus UI.
 - Browser verification confirmed the docket renders with assigned-tag choices, and moving a rubric slider updates its associated visible score output.
+
+## Prompt 4.3 — Search-First Homepage and Discipline Forum
+
+### `controllers/homeController.js`
+
+#### Line Range & Signature
+
+| Lines | Constant / signature |
+|---|---|
+| 1–21 | Canonical taxonomy imports, filter definitions, and bound academic-discipline values |
+| 24–81 | `prepareStatements(db)` — prepared paper and active-thread search statements |
+| 84–89 | `getStatements(db)` — per-database prepared-statement cache |
+| 92–94 | `escapeLikeTerm(term)` — escapes SQLite `LIKE` wildcard characters |
+| 97–132 | `readHomeFilters(req, res)` — validates filter, query length, and canonical discipline |
+| 135–196 | `showHome(req, res)` — queries, classifies, merges, and renders the live feed |
+| 198–200 | `module.exports` — exports the homepage handler |
+
+#### Purpose & Data Flow
+
+- `readHomeFilters` accepts the supported all/academic/Olympiad/needs-review filters and limits search input to 200 characters. Unknown disciplines return HTTP 400 rather than entering the query.
+- `prepareStatements` uses fixed `better-sqlite3` prepared statements for papers and unsolved threads. User-provided search values are bound parameters, and escaped `LIKE` patterns preserve literal search behavior.
+- `showHome` obtains the shared SQLite connection, queries papers and (except for needs-review-only) active threads, assigns category labels and awarded/potential maker points, sorts both result sets newest-first, and renders `views/index.ejs`.
+- Paper and thread queries choose public author attribution in SQL; anonymous records expose their alias rather than a username. Only canonical taxonomy choices are used to classify threads.
+
+#### Governance/Guardrail Verification
+
+- The homepage is server-rendered with EJS and uses prepared statements; no client-side framework or schema-validation library is introduced.
+- Pending papers show potential points only; maker points are displayed as awarded only for qualified deposits.
+- Invalid filters, oversized terms, invalid disciplines, absent database configuration, and query failures have explicit HTTP responses; database errors are logged.
+
+### `controllers/forumController.js`
+
+#### Line Range & Signature
+
+| Lines | Constant / signature |
+|---|---|
+| 1–9 | Canonical discipline imports, shared anonymous-alias helper, and statement cache |
+| 12–101 | `prepareStatements(db)` — prepared directory, thread, comment, creation, and solution SQL |
+| 104–109 | `getStatements(db)` — per-database prepared-statement cache |
+| 112–114 | `escapeLikeTerm(term)` — escapes search wildcard characters |
+| 117–146 | `readForumFilters(req, res)` — validates forum search and canonical discipline |
+| 149–157 | `getDatabase(req, res)` — resolves the shared SQLite connection with explicit failure handling |
+| 160–166 | `requireAuthenticatedUser(req, res, next)` — guards contributions using the session user |
+| 169–182 | `readRouteId(req, res, fieldName)` — validates positive safe integer route IDs |
+| 185–210 | `showForum(req, res)` — renders categorized boards and matching threads |
+| 213–234 | `createThread(req, res)` — saves validated text-only threads and private authorship |
+| 237–266 | `showThread(req, res)` — loads public thread data and masked chronological comments |
+| 269–299 | `createComment(req, res)` — saves replies with private authorship and optional anonymity |
+| 302–353 | `markVerifiedSolution(req, res)` — transactionally verifies one solution for the thread author |
+| 356–363 | `module.exports` — exports handlers and authentication middleware |
+
+#### Purpose & Data Flow
+
+- Directory requests are manually validated and use prepared SQL with exact discipline matching and literal text-search semantics. The EJS view receives the canonical taxonomies from `res.locals`.
+- Thread and comment writes use the authenticated session's `user.id`; the request body cannot choose an author ID. Anonymous aliases are generated server-side while the real author IDs remain available for moderation and ownership.
+- Thread and comment reads select a masked public author name and omit public usernames for anonymous content. User text is rendered escaped in EJS, where the shared KaTeX auto-renderer processes math delimiters.
+- Solution marking runs in one SQLite transaction: it checks thread ownership and comment membership, clears any prior verified solution, marks the selected comment, and sets the thread's solved flag.
+- `createAnonymousAlias()` in `utils/anonymous.js` (lines 1–14) generates the shared `Anonymous Scholar #XXXX` display format using a cryptographically generated four-digit value; it does not store or expose private identity.
+
+#### Governance/Guardrail Verification
+
+- Contributions require a valid session user. The thread author alone can mark a verified solution, and the controller repeats ownership checks even though the UI hides the action from other users.
+- Thread and comment targets are validated before database access; discipline values must match the academic or Olympiad taxonomy.
+- Fixed SQL is prepared once per database connection, and request values are supplied as bindings. Database and transaction failures are logged and surfaced as explicit error responses.
+- Forum content is standalone and has no upload fields; the existing schema links comments directly to threads without claiming nested-reply support.
+
+### `routes/forum.js`
+
+#### Line Range & Signature
+
+| Lines | Route / signature |
+|---|---|
+| 1–7 | Imports Express, manual thread/comment validation, and controller handlers |
+| 9–16 | `GET /` and authenticated, validated `POST /` for the board and thread creation |
+| 17–23 | `GET /:id` and authenticated, validated `POST /:id/comments` |
+| 24–29 | Authenticated `POST /:id/comments/:commentId/verify-solution` |
+| 31 | `module.exports` — exports the router |
+
+#### Purpose & Data Flow
+
+- Public reads are separated from authenticated contribution actions. POST routes pass through the session-user guard and `validateThreadOrComment` before controller writes.
+- The route module contains no SQL; prepared database work and resource-ownership checks stay in the controller.
+
+#### Governance/Guardrail Verification
+
+- Route order preserves the static board path before the parameterized thread path.
+- Authentication, manual validation, and transactional authorization checks are applied at their respective layers; route-level guards are not treated as a substitute for controller ownership checks.
+
+### `views/index.ejs`, `views/forum.ejs`, and `views/thread-detail.ejs`
+
+#### Line Range & Signature
+
+| File / lines | Template responsibility |
+|---|---|
+| `views/index.ejs` 1–165 | Search-first archive form, canonical filter pills, and mixed paper/thread live stream |
+| `views/forum.ejs` 1–216 | Academic/Olympiad directory grids, authenticated text-only thread form, and searchable thread list |
+| `views/thread-detail.ejs` 1–117 | Standalone problem, discussion replies, anonymity labels, and author-only solution control |
+
+#### Purpose & Data Flow
+
+- Each page includes the shared head, navbar, and footer partials, preserving the site-wide theme, navigation, KaTeX, and governance legend.
+- The homepage submits search filters through GET and renders one stream containing paper metadata/thumbnails and open problem threads. Its point label distinguishes awarded points from points pending qualification.
+- The forum template loops over both canonical taxonomies and offers a no-upload problem form only to a signed-in scholar. The detail template shows chronological replies and conditionally renders the solution action based on the controller-provided ownership boolean.
+
+#### Governance/Guardrail Verification
+
+- Dynamic user-controlled text is emitted with escaped EJS output. Anonymous names come from controller-selected public attribution, not from exposing private author IDs.
+- Templates do not implement validation or authorization; forms are backed by manual middleware and controller checks.
+- LaTeX remains plain text in the HTML and is rendered by the existing KaTeX auto-render setup; user-authored text is never emitted as unescaped HTML.
+
+### `public/css/empire-theme.css`
+
+#### Line Range & Signature
+
+| Lines | Styling responsibility |
+|---|---|
+| 645–994 | Search, hybrid feed, discipline-board grids, thread cards, and discussion presentation |
+| 1108–1150 | Mobile layout adjustments for search controls, board grids, feed cards, and thread cards |
+
+#### Purpose & Data Flow
+
+- Homepage and forum selectors extend the existing Empire theme with symmetrical headers, bordered archive cards, responsive board directories, status labels, and readable problem/discussion text.
+- The mobile media query collapses multi-column search and content layouts at the existing 768px breakpoint.
+
+#### Governance/Guardrail Verification
+
+- These selectors use the existing CSS variables and Bulma-based styling; they add no framework or runtime dependency.
+- Responsive layouts preserve the semantic order of search, taxonomy directories, feed items, and discussion controls.
+
+### Integration Changes
+
+#### Line Range & Signature
+
+| File / lines | Integration |
+|---|---|
+| `app.js` 13–14 | Imports the forum router and homepage controller |
+| `app.js` 107–112 | Mounts the functional homepage, paper, panel, and forum route modules |
+| `controllers/paperController.js` 8–9, 241, 324 | Imports and reuses `createAnonymousAlias()` for anonymous paper deposits and revisions |
+
+#### Purpose & Data Flow
+
+- `app.js` routes `/` to `homeController.showHome` and mounts `forumRouter` at `/forum`; existing global locals and the SQLite connection remain the shared view/controller inputs.
+- Paper deposits and revisions now use the same anonymous-alias generator as threads and comments, keeping the public alias format consistent.
+
+#### Governance/Guardrail Verification
+
+- The forum is mounted before the remaining placeholder routes, so those placeholders do not intercept forum requests.
+- Anonymous uploads retain their existing private author linkage; only the shared public alias generation changed.
+
+### Homepage and Forum Verification
+
+- A seeded-SQLite HTTP integration test confirmed the homepage renders seeded papers and active threads, academic and needs-review filters behave as expected, and unsupported disciplines return HTTP 400.
+- The same test rendered all academic and Olympiad directory entries, created an anonymous LaTeX thread and anonymous reply, and verified escaped HTML and masked public attribution.
+- It confirmed that only the thread author can mark a reply as a verified solution, the operation sets both the comment verification and thread solved state, and an unauthorized attempt returns HTTP 403.
+- The integration test used a temporary database and removed it after completion.

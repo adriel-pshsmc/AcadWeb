@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <%# Shared head applies the archive theme, mobile layout, and inline/display LaTeX renderer. %>
+    <%- include('partials/head', { pageTitle: archiveName + ' | Discipline Forum' }) %>
+  </head>
+  <body>
+    <%# Reuse archive navigation and theme controls. %>
+    <%- include('partials/navbar') %>
+
+    <%# The forum introduction keeps problem threads independent from paper deposits. %>
+    <main>
+      <section class="section forum-intro-section">
+        <div class="container">
+          <header class="empire-header forum-header">
+            <p class="eyebrow">Collaborative problem solving</p>
+            <h1 class="title">Discipline Forum</h1>
+            <p>Ask a standalone problem, share a proof, and discuss LaTeX without uploading a paper.</p>
+          </header>
+
+          <%# These two directory grids mirror the academic and Olympiad taxonomies. %>
+          <div class="forum-directory-grid">
+            <section class="empire-card forum-directory-card" aria-labelledby="academic-board-title">
+              <h2 class="empire-card__heading" id="academic-board-title">
+                PSHS Core &amp; Advancement Subjects
+              </h2>
+              <div class="forum-board-grid">
+                <% academicSubjects.forEach(function (subject) { %>
+                  <a class="forum-board-link" href="/forum?discipline=<%= encodeURIComponent(subject) %>">
+                    <span><%= subject %></span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                <% }); %>
+              </div>
+            </section>
+
+            <section class="empire-card forum-directory-card" aria-labelledby="olympiad-board-title">
+              <h2 class="empire-card__heading" id="olympiad-board-title">
+                International Olympiad Training Boards
+              </h2>
+              <div class="forum-board-grid">
+                <% olympiads.forEach(function (event) { %>
+                  <a class="forum-board-link" href="/forum?discipline=<%= encodeURIComponent(event.code) %>">
+                    <span>
+                      <strong><%= event.code %></strong>
+                      <small><%= event.name %></small>
+                      <small><%= event.localOrg || 'Local training group not listed' %></small>
+                    </span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                <% }); %>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <%# Signed-in scholars can compose a text-only problem thread with public anonymity. %>
+      <section class="section forum-compose-section" aria-labelledby="new-thread-title">
+        <div class="container forum-compose-container">
+          <% if (currentUser) { %>
+            <form class="empire-card forum-thread-form" action="/forum" method="post">
+              <h2 class="empire-card__heading" id="new-thread-title">New Problem Thread</h2>
+              <p class="help">This post is independent of the reviewer repository and has no file upload.</p>
+
+              <div class="field">
+                <label class="label" for="thread-title">Problem title</label>
+                <div class="control">
+                  <input class="input" id="thread-title" type="text" name="title"
+                         maxlength="200" required placeholder="State the problem or question clearly">
+                </div>
+              </div>
+
+              <div class="field">
+                <label class="label" for="thread-discipline">Subject or training board</label>
+                <div class="control">
+                  <div class="select is-fullwidth">
+                    <select id="thread-discipline" name="discipline" required>
+                      <option value="" selected disabled>Choose a board</option>
+                      <optgroup label="PSHS Core &amp; Advancement Subjects">
+                        <% academicSubjects.forEach(function (subject) { %>
+                          <option value="<%= subject %>"
+                            <%= forumSearch.discipline === subject ? 'selected' : '' %>>
+                            <%= subject %>
+                          </option>
+                        <% }); %>
+                      </optgroup>
+                      <optgroup label="International Olympiad Training Boards">
+                        <% olympiads.forEach(function (event) { %>
+                          <option value="<%= event.code %>"
+                            <%= forumSearch.discipline === event.code ? 'selected' : '' %>>
+                            <%= event.code %> — <%= event.name %>
+                          </option>
+                        <% }); %>
+                      </optgroup>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <%# Text remains escaped on output; KaTeX auto-render handles math delimiters. %>
+              <div class="field">
+                <label class="label" for="thread-body">Problem, attempt, or question</label>
+                <div class="control">
+                  <textarea class="textarea forum-body-input" id="thread-body" name="body_markdown"
+                            rows="8" required
+                            placeholder="Write the problem and your work. Use $...$ inline or $$...$$ for display math."></textarea>
+                </div>
+                <p class="help">LaTeX: use <code>$...$</code> inline or <code>$$...$$</code> on its own line.</p>
+              </div>
+
+              <%# Anonymous threads retain author_id privately for ownership and moderation. %>
+              <div class="field">
+                <label class="checkbox" for="thread-anonymous">
+                  <input id="thread-anonymous" type="checkbox" name="is_anonymous" value="1">
+                  Post as Anonymous Scholar
+                </label>
+                <p class="help">Your identity stays linked privately for thread ownership and moderation.</p>
+              </div>
+
+              <button class="button is-primary" type="submit">Publish problem thread</button>
+            </form>
+          <% } else { %>
+            <div class="notification is-light">
+              <strong>Sign in to start a discussion.</strong>
+              <a href="/auth/login">Sign in</a> to post or reply.
+            </div>
+          <% } %>
+        </div>
+      </section>
+
+      <%# The directory search filters the active and solved threads below the board grids. %>
+      <section class="section forum-thread-directory" aria-labelledby="forum-thread-list-title">
+        <div class="container">
+          <div class="forum-thread-heading">
+            <div>
+              <p class="eyebrow">Community board</p>
+              <h2 class="title is-2" id="forum-thread-list-title">Problem Threads</h2>
+            </div>
+            <p><%= threads.length %> thread(s)</p>
+          </div>
+
+          <form class="forum-filter-form" action="/forum" method="get">
+            <div class="field">
+              <label class="label" for="forum-query">Search discussions</label>
+              <input class="input" id="forum-query" name="q" type="search"
+                     value="<%= forumSearch.term %>" maxlength="200">
+            </div>
+            <div class="field">
+              <label class="label" for="forum-discipline-filter">Board</label>
+              <div class="select is-fullwidth">
+                <select id="forum-discipline-filter" name="discipline">
+                  <option value="">All boards</option>
+                  <optgroup label="PSHS Core &amp; Advancement Subjects">
+                    <% academicSubjects.forEach(function (subject) { %>
+                      <option value="<%= subject %>"
+                        <%= forumSearch.discipline === subject ? 'selected' : '' %>>
+                        <%= subject %>
+                      </option>
+                    <% }); %>
+                  </optgroup>
+                  <optgroup label="International Olympiads">
+                    <% olympiads.forEach(function (event) { %>
+                      <option value="<%= event.code %>"
+                        <%= forumSearch.discipline === event.code ? 'selected' : '' %>>
+                        <%= event.code %> — <%= event.name %>
+                      </option>
+                    <% }); %>
+                  </optgroup>
+                </select>
+              </div>
+            </div>
+            <button class="button is-light" type="submit">Filter threads</button>
+          </form>
+
+          <% if (threads.length === 0) { %>
+            <div class="empire-card forum-empty-state">
+              <p>No problem threads match this board yet. Start one above.</p>
+            </div>
+          <% } %>
+
+          <div class="forum-thread-list">
+            <% threads.forEach(function (thread) { %>
+              <%# Each row links to the escaped problem statement and its reply stream. %>
+              <article class="empire-card forum-thread-card">
+                <div class="forum-thread-card__status" aria-hidden="true">
+                  <%= thread.is_solved ? '✓' : '∴' %>
+                </div>
+                <div class="forum-thread-card__content">
+                  <div class="home-card-badges">
+                    <span class="tag <%= academicSubjects.includes(thread.discipline) ? 'badge-academic' : 'badge-olympiad' %>">
+                      <%= thread.discipline %>
+                    </span>
+                    <% if (thread.is_solved) { %>
+                      <span class="status-qualified">Solved</span>
+                    <% } else { %>
+                      <span class="status-pending">Open</span>
+                    <% } %>
+                  </div>
+                  <h3 class="title is-4"><a href="/forum/<%= thread.id %>"><%= thread.title %></a></h3>
+                  <p class="thread-body forum-thread-preview"><%= thread.body_markdown %></p>
+                  <p class="forum-thread-meta">
+                    Started by <%= thread.public_author_name %> · <%= thread.comment_count %> reply/replies
+                  </p>
+                </div>
+              </article>
+            <% }); %>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <%# Shared footer keeps the point and qualification legend available on the forum. %>
+    <%- include('partials/footer') %>
+  </body>
+</html>

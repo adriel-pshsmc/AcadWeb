@@ -1,12 +1,12 @@
 'use strict';
 
-// Core helpers provide private anonymous aliases and safe paths for uploaded files.
-const crypto = require('node:crypto');
+// Shared helpers provide anonymous aliases and safe paths for uploaded files.
 const fs = require('node:fs');
 const path = require('node:path');
 
 // Keep persisted standing synchronized when peer consensus changes qualification.
 const { recalculateUserStanding } = require('../utils/pointsEngine');
+const { createAnonymousAlias } = require('../utils/anonymous');
 
 // Keep all persisted upload paths relative to the single public uploads root.
 const UPLOAD_ROOT = path.resolve(__dirname, '..', 'uploads');
@@ -169,11 +169,6 @@ function readPaperId(req, res) {
     return null;
   }
   return paperId;
-}
-
-// Generate the required four-digit public alias without storing identity in the alias.
-function createAnonymousAlias() {
-  return `Anonymous Scholar #${String(crypto.randomInt(1000, 10000))}`;
 }
 
 // Convert a Multer file into a stable relative path and retain its detected MIME type.

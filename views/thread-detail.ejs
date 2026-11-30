@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <%# Shared head configures the theme and KaTeX auto-render for the problem discussion. %>
+    <%- include('partials/head', { pageTitle: thread.title + ' | ' + archiveName }) %>
+  </head>
+  <body>
+    <%# Shared navigation retains a clear path back to the discipline directory. %>
+    <%- include('partials/navbar') %>
+
+    <%# The problem header displays only the controller's public author attribution. %>
+    <main class="section thread-detail-page">
+      <div class="container thread-detail-container">
+        <p class="thread-breadcrumb">
+          <a href="/forum">Discipline Forum</a> / <%= thread.discipline %>
+        </p>
+
+        <article class="empire-card thread-question-card">
+          <header class="thread-detail-header">
+            <div class="home-card-badges">
+              <span class="tag <%= academicSubjects.includes(thread.discipline) ? 'badge-academic' : 'badge-olympiad' %>">
+                <%= thread.discipline %>
+              </span>
+              <% if (thread.is_solved) { %>
+                <span class="status-qualified">Solved</span>
+              <% } else { %>
+                <span class="status-pending">Open problem</span>
+              <% } %>
+            </div>
+            <h1 class="title is-2"><%= thread.title %></h1>
+            <p class="thread-detail-author">Started by <%= thread.public_author_name %> · <%= thread.created_at %></p>
+          </header>
+
+          <%# Escaped text preserves user content while KaTeX renders math delimiters in its text nodes. %>
+          <div class="thread-body thread-question-body"><%= thread.body_markdown %></div>
+        </article>
+
+        <%# Replies remain attached to the standalone thread; the author controls the accepted solution. %>
+        <section class="thread-discussion-section" aria-labelledby="discussion-title">
+          <div class="thread-discussion-heading">
+            <div>
+              <p class="eyebrow">Collaborative reasoning</p>
+              <h2 class="title is-3" id="discussion-title">Discussion &amp; Solutions</h2>
+            </div>
+            <span><%= comments.length %> reply/replies</span>
+          </div>
+
+          <% if (comments.length === 0) { %>
+            <div class="empire-card forum-empty-state">
+              <p>No replies yet. Share a hint, proof, or clarifying question.</p>
+            </div>
+          <% } %>
+
+          <div class="thread-comment-list">
+            <% comments.forEach(function (comment) { %>
+              <%# Each reply has escaped text, masked identity, and a thread-author verification control. %>
+              <article class="empire-card thread-comment <%= comment.is_verified_solution ? 'thread-comment--verified' : '' %>"
+                       id="comment-<%= comment.id %>">
+                <header class="thread-comment-header">
+                  <p><strong><%= comment.public_author_name %></strong> · <%= comment.created_at %></p>
+                  <% if (comment.is_verified_solution) { %>
+                    <span class="status-qualified" role="status">Verified solution</span>
+                  <% } %>
+                </header>
+
+                <%# KaTeX can render inline $...$ and display $$...$$ while HTML remains escaped. %>
+                <div class="thread-body thread-comment-body"><%= comment.body_markdown %></div>
+
+                <% if (canMarkSolutions && !comment.is_verified_solution) { %>
+                  <%# This action is rendered only for the thread author; the controller rechecks ownership. %>
+                  <form class="thread-verify-form" method="post"
+                        action="/forum/<%= thread.id %>/comments/<%= comment.id %>/verify-solution">
+                    <button class="button is-small is-light" type="submit">Mark as verified solution</button>
+                  </form>
+                <% } %>
+              </article>
+            <% }); %>
+          </div>
+        </section>
+
+        <%# Signed-in scholars may add a text-only reply with optional public anonymity. %>
+        <section class="thread-reply-section" aria-labelledby="reply-title">
+          <% if (currentUser) { %>
+            <form class="empire-card thread-reply-form" action="/forum/<%= thread.id %>/comments" method="post">
+              <h2 class="empire-card__heading" id="reply-title">Add to the discussion</h2>
+              <div class="field">
+                <label class="label" for="comment-body">Your reply</label>
+                <div class="control">
+                  <textarea class="textarea thread-body-input" id="comment-body" name="body_markdown"
+                            rows="6" required
+                            placeholder="Share a hint, full solution, or follow-up. LaTeX: $...$ or $$...$$"></textarea>
+                </div>
+                <p class="help">Use <code>$...$</code> inline or <code>$$...$$</code> for display math.</p>
+              </div>
+
+              <%# Anonymous replies retain author_id privately for ownership and moderation. %>
+              <div class="field">
+                <label class="checkbox" for="comment-anonymous">
+                  <input id="comment-anonymous" type="checkbox" name="is_anonymous" value="1">
+                  Reply as Anonymous Scholar
+                </label>
+              </div>
+              <button class="button is-primary" type="submit">Post reply</button>
+            </form>
+          <% } else { %>
+            <div class="notification is-light">
+              <a href="/auth/login">Sign in</a> to join this discussion.
+            </div>
+          <% } %>
+        </section>
+      </div>
+    </main>
+
+    <%# Shared footer keeps archive governance visible below the discussion. %>
+    <%- include('partials/footer') %>
+  </body>
+</html>

@@ -10,6 +10,8 @@ const session = require('express-session');
 const Database = require('better-sqlite3');
 const papersRouter = require('./routes/papers');
 const panelRouter = require('./routes/panel');
+const forumRouter = require('./routes/forum');
+const homeController = require('./controllers/homeController');
 
 // Shared taxonomy supplies dropdowns and filter controls to every EJS response.
 const {
@@ -98,14 +100,15 @@ function createPlaceholderRouter(routeName) {
 // the corresponding router without changing the app's public URL structure.
 const routeMounts = [
   ['/papers', 'papers'],
-  ['/forum', 'forum'],
   ['/scholar', 'scholar'],
   ['/auth', 'auth']
 ];
 
-// Mount functional paper and panel workflows before placeholders for other areas.
+// Mount functional homepage, paper, panel, and forum features before placeholders.
+app.get('/', homeController.showHome);
 app.use(papersRouter);
 app.use('/panel', panelRouter);
+app.use('/forum', forumRouter);
 
 for (const [mountPath, routeName] of routeMounts) {
   app.use(mountPath, createPlaceholderRouter(routeName));
