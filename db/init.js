@@ -13,6 +13,8 @@ const {
   INTERNATIONAL_OLYMPIADS,
   MATERIAL_CATEGORIES
 } = require('../config/taxonomy');
+// Keep seeded account standings consistent with the qualified records they receive.
+const { recalculateUserStanding } = require('../utils/pointsEngine');
 
 // Keep the default file beside this initializer; callers may pass another path
 // (including :memory:) when running isolated setup checks.
@@ -685,6 +687,16 @@ function initializeDatabase(databasePath = DEFAULT_DATABASE_PATH) {
     });
 
     initialize();
+
+    // Recompute seeded ladders only after their papers, reviews, and titles exist.
+    const getSeedUserId = db.prepare('SELECT id FROM users WHERE username = ?');
+    for (const user of SAMPLE_USERS) {
+      const row = getSeedUserId.get(user.username);
+      if (!row) {
+        throw new Error(`Seed user was not found after initialization: ${user.username}`);
+      }
+      recalculateUserStanding(db, row.id);
+    }
   } finally {
     db.close();
   }

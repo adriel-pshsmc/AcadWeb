@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <%# Shared head applies the saved theme, responsive styles, and LaTeX support. %>
+    <%- include('partials/head', { pageTitle: profile.display_name + ' | ' + archiveName }) %>
+  </head>
+  <body>
+    <%# Reuse archive navigation and signed-in profile controls. %>
+    <%- include('partials/navbar') %>
+
+    <%# A two-column CV layout separates public scholarship from contributor standing. %>
+    <main class="section">
+      <div class="container">
+        <header class="empire-header">
+          <p class="eyebrow"><%= institutionName %> · Scholar Curriculum Vitae</p>
+          <h1 class="title"><%= profile.display_name %></h1>
+          <p>
+            <span>PSHS-MC Batch <%= profile.batch_year || 'Not specified' %></span>
+            <% if (profile.affiliation) { %>
+              <span> · <%= profile.affiliation %></span>
+            <% } %>
+          </p>
+        </header>
+
+        <%# Report a successful owner-only bio update without echoing query text. %>
+        <% if (bioUpdated) { %>
+          <div class="notification is-success is-light" role="status">Research bio saved.</div>
+        <% } %>
+
+        <%# Keep the CV and committee crest in the left column. %>
+        <div class="columns is-variable is-6 scholar-profile-grid">
+          <div class="column is-12-mobile is-5-tablet">
+            <% if (profile.role === 'panel_member') { %>
+              <%# Only persisted panel-member profiles receive the committee crest. %>
+              <section class="empire-card mb-5" aria-labelledby="panel-crest-title">
+                <h2 class="empire-card__heading" id="panel-crest-title">
+                  <span class="crest-panel-member">Panel Committee</span>
+                </h2>
+                <p>Committee affiliation badges</p>
+                <div class="panel-org-tags" aria-label="Panel committee affiliations">
+                  <% if (panelOrgTags.length === 0) { %>
+                    <span class="tag is-warning is-light">No recognized organization tags assigned</span>
+                  <% } %>
+                  <% panelOrgTags.forEach(function (tag) { %>
+                    <span class="tag panel-org-tag panel-org-tag--assigned"><%= tag %></span>
+                  <% }); %>
+                </div>
+              </section>
+            <% } %>
+
+            <%# The bio is public text; only its owner receives the edit form. %>
+            <section class="empire-card mb-5" aria-labelledby="research-bio-title">
+              <h2 class="empire-card__heading" id="research-bio-title">Research Bio</h2>
+              <% if (bioErrors.length > 0) { %>
+                <div class="notification is-danger is-light" role="alert">
+                  <ul>
+                    <% bioErrors.forEach(function (error) { %>
+                      <li><%= error %></li>
+                    <% }); %>
+                  </ul>
+                </div>
+              <% } %>
+
+              <% if (isOwner) { %>
+                <form action="/scholar/<%= encodeURIComponent(profile.username) %>/bio" method="post">
+                  <div class="field">
+                    <label class="label" for="profile-bio">Research interests and biography</label>
+                    <div class="control">
+                      <textarea class="textarea" id="profile-bio" name="cv_bio" rows="8"
+                                maxlength="5000"
+                                placeholder="Describe your research interests, projects, and academic background."><%= profile.cv_bio || '' %></textarea>
+                    </div>
+                    <p class="help">Up to 5,000 characters. Leave blank to clear your bio.</p>
+                  </div>
+                  <button class="button is-primary" type="submit">Save research bio</button>
+                </form>
+              <% } else if (profile.cv_bio) { %>
+                <div class="content scholar-profile-bio"><p><%= profile.cv_bio %></p></div>
+              <% } else { %>
+                <p class="has-text-grey">No research bio has been added.</p>
+              <% } %>
+            </section>
+
+            <%# Qualified academic publications are always non-anonymous and public. %>
+            <section class="empire-card mb-5" aria-labelledby="academic-publications-title">
+              <h2 class="empire-card__heading" id="academic-publications-title">
+                Qualified Academic Reviewers
+              </h2>
+              <% if (qualifiedAcademicPapers.length === 0) { %>
+                <p>No qualified academic reviewers are listed.</p>
+              <% } else { %>
+                <ul class="scholar-publication-list">
+                  <% qualifiedAcademicPapers.forEach(function (paper) { %>
+                    <li>
+                      <a href="/papers/<%= paper.id %>"><%= paper.title %></a>
+                      <p><%= paper.discipline %> · <%= paper.categoryLabel %> · <%= paper.created_at %></p>
+                      <p><%= paper.abstract %></p>
+                    </li>
+                  <% }); %>
+                </ul>
+              <% } %>
+            </section>
+
+            <%# Qualified Olympiad publications are kept distinct from academic work. %>
+            <section class="empire-card" aria-labelledby="olympiad-publications-title">
+              <h2 class="empire-card__heading" id="olympiad-publications-title">
+                Qualified Olympiad Reviewers
+              </h2>
+              <% if (qualifiedOlympiadPapers.length === 0) { %>
+                <p>No qualified Olympiad reviewers are listed.</p>
+              <% } else { %>
+                <ul class="scholar-publication-list">
+                  <% qualifiedOlympiadPapers.forEach(function (paper) { %>
+                    <li>
+                      <a href="/papers/<%= paper.id %>"><%= paper.title %></a>
+                      <p><%= paper.discipline %> · <%= paper.categoryLabel %> · <%= paper.created_at %></p>
+                      <p><%= paper.abstract %></p>
+                    </li>
+                  <% }); %>
+                </ul>
+              <% } %>
+            </section>
+
+            <%# Non-anonymous revision-requested work is private to the account owner. %>
+            <% if (isOwner) { %>
+              <section class="empire-card mt-5" aria-labelledby="private-drafts-title">
+                <h2 class="empire-card__heading" id="private-drafts-title">
+                  Private Revision Drafts
+                </h2>
+                <p class="help">Visible only to you; anonymous uploads are not listed here.</p>
+                <% if (privateRevisionDrafts.length === 0) { %>
+                  <p>You have no non-anonymous drafts awaiting revision.</p>
+                <% } else { %>
+                  <ul class="scholar-publication-list">
+                    <% privateRevisionDrafts.forEach(function (paper) { %>
+                      <li>
+                        <a href="/papers/<%= paper.id %>"><%= paper.title %></a>
+                        <span class="status-revision">Revision requested</span>
+                        <p><%= paper.track === 'academic' ? 'Academic' : 'Olympiad' %> ·
+                           <%= paper.discipline %> · <%= paper.created_at %></p>
+                      </li>
+                    <% }); %>
+                  </ul>
+                <% } %>
+              </section>
+            <% } %>
+          </div>
+
+          <%# The right column emphasizes maker progress over the proofreader ladder. %>
+          <aside class="column is-12-mobile is-7-tablet" aria-label="Titles and contribution standing">
+            <section class="ladder-maker mb-5" aria-labelledby="maker-ladder-title">
+              <p class="eyebrow">Primary contribution ladder</p>
+              <h2 class="title is-3" id="maker-ladder-title">Reviewer-Maker</h2>
+              <p class="title is-4"><%= makerLadder.points %> points</p>
+              <p>
+                Current title:
+                <strong><%= makerLadder.currentTitle || 'No title earned yet' %></strong>
+              </p>
+              <% if (makerLadder.currentTier) { %>
+                <p><%= makerLadder.currentTier.perks_description %></p>
+              <% } %>
+              <% if (makerLadder.nextTier) { %>
+                <p>
+                  Next: <strong><%= makerLadder.nextTier.title_name %></strong>
+                  · <%= makerLadder.pointsToNext %> points remaining
+                  (<%= makerLadder.nextTier.min_points %>-point threshold)
+                </p>
+              <% } else { %>
+                <p>Highest listed maker title achieved.</p>
+              <% } %>
+              <progress class="progress is-warning" value="<%= makerLadder.progressPercent %>" max="100">
+                <%= makerLadder.progressPercent %>%
+              </progress>
+              <p class="help">Only qualified deposits award maker points: 15 / 25 / 10 by material category.</p>
+              <ul class="scholar-title-ladder">
+                <% makerLadder.tiers.forEach(function (tier) { %>
+                  <li>
+                    <strong><%= tier.title_name %></strong>
+                    <span> — <%= tier.min_points %> points · <%= tier.perks_description %></span>
+                  </li>
+                <% }); %>
+              </ul>
+            </section>
+
+            <%# Proofreader progress is intentionally secondary and uses its own thresholds. %>
+            <section class="ladder-proofreader" aria-labelledby="proofreader-ladder-title">
+              <p class="eyebrow">Separate, slower-progressing ladder</p>
+              <h2 class="title is-4" id="proofreader-ladder-title">Proofreader</h2>
+              <p class="title is-5"><%= proofreaderLadder.points %> points</p>
+              <p>
+                Current title:
+                <strong><%= proofreaderLadder.currentTitle || 'No title earned yet' %></strong>
+              </p>
+              <% if (proofreaderLadder.currentTier) { %>
+                <p><%= proofreaderLadder.currentTier.perks_description %></p>
+              <% } %>
+              <% if (proofreaderLadder.nextTier) { %>
+                <p>
+                  Next: <strong><%= proofreaderLadder.nextTier.title_name %></strong>
+                  · <%= proofreaderLadder.pointsToNext %> points remaining
+                </p>
+              <% } else { %>
+                <p>Highest listed proofreader title achieved.</p>
+              <% } %>
+              <progress class="progress is-small" value="<%= proofreaderLadder.progressPercent %>" max="100">
+                <%= proofreaderLadder.progressPercent %>%
+              </progress>
+              <p class="help">Each verified helpful peer review awards 2 proofreader points.</p>
+              <ul class="scholar-title-ladder">
+                <% proofreaderLadder.tiers.forEach(function (tier) { %>
+                  <li>
+                    <strong><%= tier.title_name %></strong>
+                    <span> — <%= tier.min_points %> points · <%= tier.perks_description %></span>
+                  </li>
+                <% }); %>
+              </ul>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </main>
+
+    <%# Shared footer keeps archive governance visible below the CV. %>
+    <%- include('partials/footer') %>
+  </body>
+</html>

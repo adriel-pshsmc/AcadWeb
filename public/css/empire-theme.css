@@ -331,6 +331,26 @@ pre,
   font-size: 0.95rem;
 }
 
+/* Scholar CV lists keep public qualifications distinct from private revision drafts. */
+.scholar-profile-bio p {
+  white-space: pre-wrap;
+}
+
+.scholar-publication-list,
+.scholar-title-ladder {
+  margin: 0.75rem 0 0;
+  padding-inline-start: 1.25rem;
+}
+
+.scholar-publication-list li {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.scholar-publication-list li p {
+  margin: 0.35rem 0 0;
+}
+
 /* The manuscript sheet stays centered and printable while the editor toolbar remains distinct. */
 .docs-paper-sheet {
   width: min(816px, calc(100% - 2rem));

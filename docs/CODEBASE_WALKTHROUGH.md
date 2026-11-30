@@ -42,39 +42,39 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Constant / function / schema |
 |---|---|
-| 1–21 | Runtime imports, taxonomy imports, and default `db/archive.db` path |
-| 23–160 | `SCHEMA_STATEMENTS` — prepared DDL definitions for all database tables |
-| 25–41 | `users` table: account, role, affiliation, profile, and separate point totals |
-| 44–68 | `papers` table: track/category, archive metadata, review state, files, and anonymity |
-| 72–85 | `peer_reviews` table: verdict, rubric scores, feedback, and verified-helpful flag |
-| 89–101 | `panel_evaluations` table: committee rubric, decision, affiliation, and remarks |
-| 104–114 | `threads` table: standalone discipline discussions and solved/anonymity state |
-| 117–129 | `comments` table: paper or thread reply, with exactly one target required |
-| 133–142 | `titles_catalog` table: separate maker and proofreader thresholds |
-| 145–151 | `badges` table: reusable badge metadata |
-| 154–160 | `user_badges` table: unique user/badge awards |
-| 164–247 | `prepareSeedStatements(db)` — prepared statements for every seed lookup and write |
-| 250–301 | `SAMPLE_USERS` — non-login demo scholar and panel-member records |
-| 305–313 | `SAMPLE_TITLES` — maker and proofreader title thresholds/perks |
-| 316–320 | `SAMPLE_BADGES` — badge catalog examples |
-| 324–409 | `SAMPLE_PAPERS` — both tracks across qualified, pending, and revision states |
-| 413–424 | `SAMPLE_PEER_REVIEWS` — positive, pending, and revision-requesting feedback examples |
-| 428–431 | `SAMPLE_PANEL_EVALUATIONS` — qualifying committee evaluations |
-| 434–462 | `SAMPLE_THREADS` — standalone forum examples |
-| 466–494 | `SAMPLE_COMMENTS` — paper discussion and thread replies/verified solution |
-| 497–501 | `SAMPLE_USER_BADGES` — example user-to-badge awards |
-| 505–512 | `requireUserId(statements, username)` — resolves a sample user or throws |
-| 514–522 | `requirePaperId(statements, paperIds, paperKey)` — resolves a seeded paper or throws |
-| 524–544 | `validateSeedTaxonomy()` — checks sample disciplines and categories against `config/taxonomy.js` |
-| 546–666 | `seedDatabase(db)` — inserts demo records in foreign-key dependency order |
-| 668–693 | `initializeDatabase(databasePath)` — enables foreign keys and creates/seeds the DB in a transaction |
-| 697–700 | Direct-execution guard — initializes the default database and reports its path |
-| 704–706 | `module.exports` — exports `initializeDatabase` for setup scripts and tests |
+| 1–23 | Runtime imports, taxonomy/standing imports, and default `db/archive.db` path |
+| 25–162 | `SCHEMA_STATEMENTS` — prepared DDL definitions for all database tables |
+| 27–43 | `users` table: account, role, affiliation, profile, and separate point totals |
+| 46–70 | `papers` table: track/category, archive metadata, review state, files, and anonymity |
+| 74–87 | `peer_reviews` table: verdict, rubric scores, feedback, and verified-helpful flag |
+| 91–103 | `panel_evaluations` table: committee rubric, decision, affiliation, and remarks |
+| 106–116 | `threads` table: standalone discipline discussions and solved/anonymity state |
+| 119–131 | `comments` table: paper or thread reply, with exactly one target required |
+| 135–144 | `titles_catalog` table: separate maker and proofreader thresholds |
+| 147–153 | `badges` table: reusable badge metadata |
+| 156–162 | `user_badges` table: unique user/badge awards |
+| 166–249 | `prepareSeedStatements(db)` — prepared statements for every seed lookup and write |
+| 252–303 | `SAMPLE_USERS` — non-login demo scholar and panel-member records |
+| 307–315 | `SAMPLE_TITLES` — maker and proofreader title thresholds/perks |
+| 318–322 | `SAMPLE_BADGES` — badge catalog examples |
+| 326–411 | `SAMPLE_PAPERS` — both tracks across qualified, pending, and revision states |
+| 415–426 | `SAMPLE_PEER_REVIEWS` — positive, pending, and revision-requesting feedback examples |
+| 430–433 | `SAMPLE_PANEL_EVALUATIONS` — qualifying committee evaluations |
+| 436–464 | `SAMPLE_THREADS` — standalone forum examples |
+| 468–496 | `SAMPLE_COMMENTS` — paper discussion and thread replies/verified solution |
+| 499–503 | `SAMPLE_USER_BADGES` — example user-to-badge awards |
+| 507–514 | `requireUserId(statements, username)` — resolves a sample user or throws |
+| 516–524 | `requirePaperId(statements, paperIds, paperKey)` — resolves a seeded paper or throws |
+| 526–546 | `validateSeedTaxonomy()` — checks sample disciplines and categories against `config/taxonomy.js` |
+| 548–668 | `seedDatabase(db)` — inserts demo records in foreign-key dependency order |
+| 670–705 | `initializeDatabase(databasePath)` — enables foreign keys, seeds in a transaction, then recalculates sample standings |
+| 709–712 | Direct-execution guard — initializes the default database and reports its path |
+| 716–718 | `module.exports` — exports `initializeDatabase` for setup scripts and tests |
 
 #### Purpose & Data Flow
 
 - Running `node db/init.js` creates `db/archive.db`; importing the module does not initialize a database as a side effect. Callers may pass a different file path or `:memory:` to `initializeDatabase`.
-- `initializeDatabase` enables SQLite foreign-key enforcement, creates each table with a prepared DDL statement, and runs all sample inserts in one transaction. If a schema or seed operation fails, the transaction is rolled back and the error propagates.
+- `initializeDatabase` enables SQLite foreign-key enforcement, creates each table with a prepared DDL statement, and runs all sample inserts in one transaction. After seeding, it recomputes each sample account's standing with `recalculateUserStanding`, so profile ladders reflect seeded qualified papers and helpful reviews.
 - `prepareSeedStatements` prepares parameterized SQL once. Seed values are passed as bindings; no seed data is interpolated into SQL.
 - Seed user and badge inserts are repeat-safe. Seed papers, threads, and comments are checked by stable author/title or body/target combinations; unique constraints protect reviews, evaluations, titles, and badge awards.
 - `seedDatabase` inserts parent rows before dependent rows, resolves actual database IDs by unique usernames/titles, and throws explicitly if a required seed row cannot be resolved.
@@ -87,8 +87,8 @@ This file defines constants only; it has no functions, request inputs, database 
 - Database reads and writes in the seed pipeline use prepared statements. `better-sqlite3`'s `pragma` API configures SQLite pragmas; no request-provided values are accepted by this initializer.
 - Table checks constrain role, track, category, verdict, status, point ranges, rubric ranges, boolean flags, and valid comment target shape.
 - Sample author, reviewer, panelist, and comment identities are stored privately by foreign-key ID. Anonymous sample rows carry a public alias; public masking remains a responsibility of controllers/views and is not implemented by database initialization.
-- The seed data does not implement manual request validation, peer-review status transitions, qualification decisions, point calculation, or title advancement. Those remain application/controller and points-engine responsibilities.
-- Maker/proofreader point columns begin at zero; the seeded title catalog preserves distinct thresholds and perks. Actual maker points must only be granted after qualification, and proofreader points only for verified helpful reviews.
+- The seed data does not implement manual request validation, peer-review status transitions, or qualification decisions. Those remain application/controller responsibilities.
+- Maker/proofreader point calculations and title advancement use the shared points engine. Initialization recomputes demo standings only after inserting the qualified papers, helpful reviews, and title catalog; actual maker points still derive only from qualified materials.
 
 ## Prompt 1.3 — Server Bootstrap and Manual Validation
 
@@ -136,28 +136,28 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–24 | Runtime dependencies, feature router imports, and taxonomy imports |
-| 26–33 | Database path check, `better-sqlite3` connection, and foreign-key activation |
-| 36–47 | Session-secret configuration; production requires a configured secret |
-| 49–53 | Express app creation, EJS setup, and shared `app.locals.db` |
-| 56–63 | Static public/upload directories and URL-encoded/JSON parsers |
-| 65–77 | `express-session` cookie and session middleware configuration |
-| 79–88 | Global `res.locals` branding, current user, and taxonomy values |
-| 90–100 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
-| 101–106 | `routeMounts` list for remaining paper/scholar placeholders |
-| 108–113 | Mount functional homepage, paper, panel, forum, and auth routes |
-| 115–117 | Loop mounting the remaining modular placeholders |
-| 120–122 | Exact `/` placeholder |
-| 125–127 | Catch-all 404 response |
-| 131–140 | Direct-execution guard and port validation/listen |
-| 143–146 | `module.exports` — exposes the Express app and SQLite connection |
+| 1–27 | Runtime dependencies, feature router imports, and taxonomy imports |
+| 29–36 | Database path check, `better-sqlite3` connection, and foreign-key activation |
+| 39–50 | Session-secret configuration; production requires a configured secret |
+| 52–56 | Express app creation, EJS setup, and shared `app.locals.db` |
+| 59–66 | Static public/upload directories and URL-encoded/JSON parsers |
+| 68–80 | `express-session` cookie and session middleware configuration |
+| 82–91 | Global `res.locals` branding, current user, and taxonomy values |
+| 92–101 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
+| 103–107 | `routeMounts` list for remaining paper placeholder paths |
+| 109–115 | Mount functional homepage, paper, panel, forum, auth, and profile routes |
+| 117–119 | Loop mounting remaining modular placeholders |
+| 122–124 | Exact `/` placeholder |
+| 127–129 | Catch-all 404 response |
+| 133–142 | Direct-execution guard and port validation/listen |
+| 145–148 | `module.exports` — exposes the Express app and SQLite connection |
 
 #### Purpose & Data Flow
 
 - `app.js` opens the database initialized by `db/init.js` and fails with setup guidance if the database file is absent.
 - Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
 - Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
-- `routes/papers.js` provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers; panel, forum, and auth routers are mounted at `/panel`, `/forum`, and `/auth`. Only the remaining paper/scholar placeholder areas return HTTP 501.
+- `routes/papers.js` provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers; panel, forum, auth, and scholar-profile routers are mounted at `/panel`, `/forum`, `/auth`, and `/scholar`. Only unhandled paper paths still reach a placeholder.
 - `app.locals.db` exposes the single SQLite connection to route modules. The app module exports the app and connection without starting a listener when required by tests.
 
 #### Governance/Guardrail Verification
@@ -165,7 +165,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - SQLite foreign-key enforcement is enabled on the application connection.
 - Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
-- Paper lifecycle, forum, panel, and auth routes use session identity and controller checks; remaining placeholders do not perform writes, and unknown paths return 404.
+- Paper lifecycle, forum, panel, auth, and profile routes use session identity and controller checks; remaining placeholders do not perform writes, and unknown paths return 404.
 - Uploads are stored under the three configured directories with randomized names and constrained file fields/types. Panel qualification and point awards remain outside this controller.
 - No session identity is rendered directly by this bootstrap beyond the `currentUser` local. Anonymous masking remains an output-layer responsibility, including the public-record sanitizer used by paper and forum detail controllers.
 
@@ -779,9 +779,10 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File / lines | Integration |
 |---|---|
-| `app.js` 13–14 | Imports the forum router and homepage controller |
-| `app.js` 107–112 | Mounts the functional homepage, paper, panel, and forum route modules |
-| `controllers/paperController.js` 8–9, 241, 324 | Imports and reuses `createAnonymousAlias()` for anonymous paper deposits and revisions |
+| `app.js` 13–18 | Imports the feature routers and homepage controller |
+| `app.js` 110–115 | Mounts the functional homepage, paper, panel, forum, auth, and profile routes |
+| `controllers/paperController.js` 9, 242, 329 | Imports and reuses `createAnonymousAlias()` for anonymous paper deposits and revisions |
+| `controllers/forumController.js` 8, 228, 295 | Reuses the same alias generator for anonymous threads and comments |
 
 #### Purpose & Data Flow
 
@@ -912,8 +913,8 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File / lines | Integration |
 |---|---|
-| `app.js` 14 | Imports the auth router |
-| `app.js` 103–113 | Keeps `/auth` out of placeholders and mounts the functional router before remaining placeholders |
+| `app.js` 15 | Imports the auth router |
+| `app.js` 103–115 | Keeps `/auth` out of placeholders and mounts the functional router before remaining placeholders |
 | `controllers/paperController.js` 10, 254–295 | Applies public author sanitization after calculating paper ownership |
 | `controllers/forumController.js` 9, 238–271 | Applies public author sanitization after calculating solution-marking permission |
 
@@ -932,3 +933,124 @@ This file defines constants only; it has no functions, request inputs, database 
 - Temporary-SQLite HTTP integration tests rendered both auth pages; confirmed manual validation errors, scrypt hash storage, normalized account creation, batch-year/org-tag persistence, scholar-only role assignment, duplicate rejection, username/email login, session regeneration, and logout invalidation.
 - A separate seeded-SQLite controller test confirmed anonymous paper/thread/comment locals omit private identity keys while aliases remain public and the anonymous thread author retains the solution-marking permission.
 - JavaScript syntax checks and direct alias/sanitizer assertions passed. Temporary databases were removed after each test.
+
+## Prompt 5.2 — Scholar Profile CV and Dual Title Ladders
+
+### `controllers/profileController.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–13 | Taxonomy import, allow-listed panel tags, and per-database statement cache |
+| 16–55 | `prepareStatements(db)` — prepared profile, qualified work, private drafts, title catalog, and bio update SQL |
+| 57–62 | `getStatements(db)` — caches statements for one SQLite connection |
+| 65–73 | `getDatabase(req, res)` — resolves the shared database and reports setup errors |
+| 76–83 | `readUsername(req, res)` — validates profile route usernames |
+| 86–94 | `getPanelOrgTags(value)` — returns only recognized panel affiliations |
+| 97–116 | `buildLadder(points, storedTitle, tiers)` — builds current/next title and progress data |
+| 119–126 | `addCategoryLabels(papers)` — adds canonical material labels to publication rows |
+| 129–168 | `renderProfile(req, res, db, profile, options)` — assembles public and owner-only view data |
+| 171–195 | `showProfile(req, res)` — loads and renders `GET /scholar/:username` |
+| 198–256 | `updateBio(req, res)` — validates and saves the owner's research bio |
+| 258–261 | `module.exports` — exports profile route handlers |
+
+#### Purpose & Data Flow
+
+- `prepareStatements` uses prepared SQL for profile lookup, public qualified lists, owner-only revision drafts, title tiers, and bio updates. User IDs, usernames, and track names are bound values.
+- Qualified academic and Olympiad publications are queried separately and require `review_status = 'qualified'` plus `is_anonymous = 0`. Revision-requested records are queried only for the matching profile owner and also require `is_anonymous = 0`.
+- `buildLadder` uses persisted points/current-title values and ordered `titles_catalog` thresholds to calculate each ladder independently, including next title, points remaining, progress percentage, and perk descriptions.
+- `updateBio` requires a valid logged-in user whose session ID matches the profile ID. It permits clearing a bio, caps it at 5,000 characters, and writes only `cv_bio`.
+
+#### Governance/Guardrail Verification
+
+- Anonymous uploads are excluded by SQL from every public qualified list and every owner draft list. No anonymous paper title, abstract, or ID is passed to the profile template.
+- Only an owner receives `privateRevisionDrafts` or an editable bio form; non-owner POST attempts return HTTP 403, and unauthenticated writes redirect to login.
+- Bio validation is manual `if/else` logic. Route usernames and bio lengths are checked before database use, and all user-derived SQL is prepared/bound.
+- Panel badges are restricted to the known committee tags and only rendered when the persisted profile role is `panel_member`.
+
+### `routes/profile.js`
+
+#### Line Range & Signature
+
+| Lines | Route / signature |
+|---|---|
+| 1–6 | Imports Express and profile controller handlers |
+| 8–10 | `GET /:username` profile read and `POST /:username/bio` owner bio update |
+| 13 | `module.exports` — exports the profile router |
+
+#### Purpose & Data Flow
+
+- The router is mounted at `/scholar`, mapping the read route to `/scholar/:username` and the owner bio form to `/scholar/:username/bio`.
+- Route definitions remain thin; prepared queries, validation, ownership checks, and view data stay in the controller.
+
+#### Governance/Guardrail Verification
+
+- The URL username identifies a profile but never an account for bio mutation; the controller compares the persisted profile ID to `req.session.user.id`.
+- Profile reads are public, while all bio writes are owner-only.
+
+### `views/profile.ejs`
+
+#### Line Range & Signature
+
+| Lines | Template block |
+|---|---|
+| 1–30 | Shared layout, scholar CV heading, batch year, and update status |
+| 31–82 | Left-column panel crest and owner-editable/public research bio |
+| 85–149 | Separate academic and Olympiad qualified publication lists plus private owner drafts |
+| 150–220 | Right-column maker and proofreader ladders, thresholds, progress, and perks |
+| 224–226 | Shared footer and document close |
+
+#### Purpose & Data Flow
+
+- The left column presents scholar identity, a conditional committee crest, a public research bio, and separate qualified academic/Olympiad publications.
+- The signed-in owner receives a bio editor and a separate private revision-draft list. The template does not receive anonymous papers.
+- The right column emphasizes Reviewer-Maker standing and presents Proofreader standing as a separate, subdued ladder. It shows current title, points, next milestone, progress, and catalog perks; explanatory text distinguishes qualified-deposit points (15/25/10) from verified helpful-review points (2).
+
+#### Governance/Guardrail Verification
+
+- All profile-provided strings use escaped EJS output. The bio editor appears only when `isOwner` is true, and drafts are rendered only from the owner-filtered controller data.
+- Anonymous uploads are not displayed, including to the owner, and publication sections label only qualified non-anonymous records.
+- Inline EJS comments explain the display conditions for the committee crest, bio editor, publication lists, and private drafts.
+
+### `public/css/empire-theme.css`
+
+#### Line Range & Signature
+
+| Lines | Styling responsibility |
+|---|---|
+| 335–352 | Bio whitespace, CV publication lists, and title-ladder spacing |
+
+#### Purpose & Data Flow
+
+- Bio line breaks remain readable, publication entries use archive separators, and title-ladder lists retain clear hierarchy inside existing Empire and Bulma cards.
+
+#### Governance/Guardrail Verification
+
+- Styling reuses existing theme variables and the already established `.crest-panel-member`, `.ladder-maker`, `.ladder-proofreader`, and committee badge classes; it adds no framework or runtime dependency.
+
+### Integration Changes
+
+#### Line Range & Signature
+
+| File / lines | Integration |
+|---|---|
+| `app.js` 17, 115 | Imports and mounts `profileRouter` at `/scholar` before placeholders |
+| `views/partials/navbar.ejs` 59 | Existing signed-in profile link targets `/scholar/:username` |
+
+#### Purpose & Data Flow
+
+- The app supplies its existing session identity, taxonomy, branding, and SQLite connection; the profile feature uses the existing `users`, `papers`, and `titles_catalog` tables.
+- User standing is read from the dual-ladder totals/title fields updated by `utils/pointsEngine.js`; the profile does not independently award or recalculate points.
+
+#### Governance/Guardrail Verification
+
+- The profile router replaces the `/scholar` placeholder without changing the existing navbar URL contract.
+- Private revision data is authorized by profile ID on every request; visibility is not controlled by an untrusted query or form field.
+
+### Scholar Profile Verification
+
+- A temporary-SQLite HTTP integration test rendered qualified academic work, both title ladders, and the panel crest with assigned org badges.
+- It verified anonymous qualified/revision papers are absent, while a non-anonymous `needs_revision` draft appears only to its owner.
+- It confirmed bio changes reject unauthenticated and non-owner requests, accept owner updates, reject bios over 5,000 characters, and return expected errors for invalid/missing usernames.
+- JavaScript syntax and whitespace checks passed; the temporary database was removed after testing.

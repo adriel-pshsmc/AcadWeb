@@ -13,6 +13,8 @@ const panelRouter = require('./routes/panel');
 const forumRouter = require('./routes/forum');
 // Replace the former auth placeholder with functional session routes.
 const authRouter = require('./routes/auth');
+// Scholar profiles replace the final requested feature placeholder.
+const profileRouter = require('./routes/profile');
 const homeController = require('./controllers/homeController');
 
 // Shared taxonomy supplies dropdowns and filter controls to every EJS response.
@@ -101,16 +103,16 @@ function createPlaceholderRouter(routeName) {
 // Mount each modular feature area so its placeholder can later be replaced with
 // the corresponding router without changing the app's public URL structure.
 const routeMounts = [
-  ['/papers', 'papers'],
-  ['/scholar', 'scholar']
+  ['/papers', 'papers']
 ];
 
-// Mount functional homepage, paper, panel, forum, and auth routes before placeholders.
+// Mount functional homepage, paper, panel, forum, auth, and profile routes before placeholders.
 app.get('/', homeController.showHome);
 app.use(papersRouter);
 app.use('/panel', panelRouter);
 app.use('/forum', forumRouter);
 app.use('/auth', authRouter);
+app.use('/scholar', profileRouter);
 
 for (const [mountPath, routeName] of routeMounts) {
   app.use(mountPath, createPlaceholderRouter(routeName));
