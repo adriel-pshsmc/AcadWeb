@@ -149,8 +149,8 @@ This file defines constants only; it has no functions, request inputs, database 
 | 117–119 | Loop mounting remaining modular placeholders |
 | 122–124 | Exact `/` placeholder |
 | 127–129 | Catch-all 404 response |
-| 133–142 | Direct-execution guard and port validation/listen |
-| 145–148 | `module.exports` — exposes the Express app and SQLite connection |
+| 131–136 | `PORT` selection (default `3001`) and unconditional `app.listen(PORT, '0.0.0.0', ...)` startup |
+| 138–142 | `module.exports` — exposes the running Express app and SQLite connection |
 
 #### Purpose & Data Flow
 
@@ -158,11 +158,13 @@ This file defines constants only; it has no functions, request inputs, database 
 - Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
 - Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
 - `routes/papers.js` provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers; panel, forum, auth, and scholar-profile routers are mounted at `/panel`, `/forum`, `/auth`, and `/scholar`. Only unhandled paper paths still reach a placeholder.
-- `app.locals.db` exposes the single SQLite connection to route modules. The app module exports the app and connection without starting a listener when required by tests.
+- `app.locals.db` exposes the single SQLite connection to route modules. The app binds on `0.0.0.0` using `PORT` or `3001`, including when the module is required.
 
 #### Governance/Guardrail Verification
 
 - SQLite foreign-key enforcement is enabled on the application connection.
+- Startup fails explicitly if `db/archive.db` is absent or cannot be opened; the existing database was verified with `integrity_check`, `foreign_key_check`, and all required tables.
+- The listener is not hidden behind a `require.main` condition, and binding to `0.0.0.0` makes the configured port reachable beyond loopback interfaces.
 - Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
 - Paper lifecycle, forum, panel, auth, and profile routes use session identity and controller checks; remaining placeholders do not perform writes, and unknown paths return 404.
@@ -182,7 +184,7 @@ This file defines constants only; it has no functions, request inputs, database 
 #### Purpose & Data Flow
 
 - `package.json` is the direct dependency manifest used by npm; `package-lock.json` records exact transitive resolutions.
-- `npm run dev` starts `app.js`, which listens on `PORT` or defaults to port `3000`.
+- `npm run dev` starts `app.js`, which listens on `PORT` or defaults to port `3001`.
 - `npm run init-db` runs `db/init.js` to create the schema and seed repeat-safe sample records in `db/archive.db`.
 - `node_modules/` is generated from those manifests and is not source-controlled.
 

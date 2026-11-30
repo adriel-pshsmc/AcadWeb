@@ -128,20 +128,14 @@ app.use((req, res) => {
   res.status(404).type('text/plain').send('Not found.');
 });
 
-// Direct execution starts the scaffold server; importing the module exposes app
-// and db for future tests and route wiring without opening a listening port.
-if (require.main === module) {
-  const port = Number(process.env.PORT || 3000);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('PORT must be an integer between 1 and 65535.');
-  }
+// Bind on every network interface so browsers outside the loopback interface
+// can reach the server; PORT remains configurable and defaults to 3001.
+const PORT = process.env.PORT || 3001;
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});
 
-  app.listen(port, () => {
-    console.log(`Academic archive scaffold listening on port ${port}.`);
-  });
-}
-
-// Export both the Express application and its shared database connection.
+// Export both the running Express application and its shared database connection.
 module.exports = {
   app,
   db
