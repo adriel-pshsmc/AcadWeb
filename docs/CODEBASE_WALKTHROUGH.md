@@ -242,26 +242,28 @@ This file defines constants only; it has no functions, request inputs, database 
 | Lines | Styling block |
 |---|---|
 | 1 | Load-order contract: include Bulma before this theme stylesheet |
-| 3–48 | `:root` and `[data-theme="dark"]` — light/dark palette, semantic colors, shadows, and font tokens |
-| 50–108 | Global document and Bulma component defaults, links, input surfaces, and focus treatment |
-| 110–167 | Fluid academic heading scale, Inter UI controls, and JetBrains Mono code/math styling |
-| 169–198 | `.empire-header` and sub-elements — symmetrical seal/title/institution layout |
-| 201–225 | `.empire-navbar` — theme-aware Bulma navbar surfaces, links, hover, and burger bars |
-| 228–245 | `.empire-double-rule`, `.empire-card`, and card-heading framing |
-| 247–299 | `.badge-academic`, `.badge-olympiad`, and qualified/pending/revision status banners |
-| 301–332 | `.crest-panel-member`, prominent `.ladder-maker`, and subdued `.ladder-proofreader` |
-| 334–355 | Centered `.docs-paper-sheet` and shared editor toolbar layout |
-| 357–515 | Composer-specific sheet controls, sticky toolbar, Markdown preview, math, problem/proof boxes, thumbnail preview, and filter pills |
-| 518–520 | `.tab-panel[hidden]` — ensure Bulma display rules do not reveal inactive tab panels |
-| 522–643 | Paper-detail header, tabs, media players, review cards, and revision drawer styling |
-| 645–755 | Panel docket tags, consensus banners, rubric sliders, and evaluation form layout |
-| 757–819 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
-| 822–922 | `@media print` — print palette, composer metadata/manuscript layout, and removal of navigation, controls, sidebars, and sheet chrome |
+| 4–49 | `:root` and `[data-theme="dark"]` — heraldic light/dark palette, semantic colors, shadows, and font tokens |
+| 51–139 | Global document and Bulma defaults, themed primary/light controls, select indicators, links, and focus treatment |
+| 141–198 | Fluid academic heading scale, Inter UI controls, and JetBrains Mono code/math styling |
+| 200–230 | `.empire-header` and sub-elements — symmetrical seal/title/institution layout |
+| 232–255 | `.empire-navbar` — theme-aware Bulma navbar surfaces, links, hover, and burger bars |
+| 258–275 | `.empire-double-rule`, `.empire-card`, and card-heading framing |
+| 278–329 | `.badge-academic`, `.badge-olympiad`, and qualified/pending/revision status banners |
+| 332–362 | `.crest-panel-member`, prominent `.ladder-maker`, and subdued `.ladder-proofreader` |
+| 365–407 | Scholar profile list styles, centered `.docs-paper-sheet`, and editor toolbar foundation |
+| 408–567 | Composer-specific sheet controls, sticky toolbar, Markdown preview, math, problem/proof boxes, thumbnail preview, and filter pills |
+| 568–570 | `.tab-panel[hidden]` — ensure Bulma display rules do not reveal inactive tab panels |
+| 573–694 | Paper-detail header, tabs, media players, review cards, and revision drawer styling |
+| 695–1157 | Homepage, forum, and panel docket cards, controls, statuses, and discussion presentation |
+| 1158–1251 | `@media screen and (max-width: 768px)` — narrow-screen header, editor, filters, and tables |
+| 1252–1352 | `@media print` — print palette, composer metadata/manuscript layout, and removal of navigation, controls, sidebars, and sheet chrome |
 
 #### Purpose & Data Flow
 
 - Bulma supplies the base component system; this stylesheet is loaded afterward to apply the archive's Empire journal visual identity.
-- The default `:root` tokens implement warm paper `#FAF8F5`, slate ink `#1E293B`, and antique gold `#9A7B2C`. `[data-theme="dark"]` switches to obsidian `#0F172A`, cream `#F1F5F9`, and brass `#D4AF37`.
+- The light `:root` palette uses Ermine parchment `#F5F0E6`, Imperial Azure ink `#18304F`, subdued heraldic gold `#76570F`, and Azure links `#173C64`. `[data-theme="dark"]` switches to Midnight Azure `#0C1726`, obsidian velvet `#15263D`, ermine text `#F7F1E5`, and muted antique gold `#B99A52`.
+- Palette mapping reserves gold for Empire rules, seals, and maker accents; Azure for light-mode emphasis; Gules for Olympiad/revision marks; and distinct green/gold/red foreground-and-surface pairs for qualified, pending, and revision states. Bulma primary/light buttons and select indicators inherit the same Azure/gold tokens; muted text, borders, and focus rings use theme-specific contrast-safe tokens.
+- Body, muted, accent, status, and link text colors meet or exceed WCAG AA contrast against their corresponding light/dark surfaces. Typography, mobile rules at 768px, and print rules are unchanged.
 - Heading sizes use `clamp()` so serif titles scale between phone and desktop widths. Inter is reserved for controls and UI, while JetBrains Mono styles mathematical and code content.
 - Empire header/card/rule classes provide symmetrical framing and double-rule borders. Track seals, review statuses, panel crests, and the two contribution ladders each have distinct visual treatments.
 - The mobile breakpoint adjusts header alignment, editor width, toolbar controls, filters, and table overflow for screens at or below 768px.
@@ -791,8 +793,8 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Styling responsibility |
 |---|---|
-| 645–994 | Search, hybrid feed, discipline-board grids, thread cards, and discussion presentation |
-| 1108–1150 | Mobile layout adjustments for search controls, board grids, feed cards, and thread cards |
+| 695–1044 | Search, hybrid feed, discipline-board grids, thread cards, and discussion presentation |
+| 1158–1251 | Mobile layout adjustments for search controls, board grids, feed cards, and thread cards |
 
 #### Purpose & Data Flow
 
@@ -1046,7 +1048,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Styling responsibility |
 |---|---|
-| 335–352 | Bio whitespace, CV publication lists, and title-ladder spacing |
+| 365–382 | Bio whitespace, CV publication lists, and title-ladder spacing |
 
 #### Purpose & Data Flow
 

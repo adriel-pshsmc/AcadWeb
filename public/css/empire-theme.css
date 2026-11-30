@@ -1,49 +1,49 @@
 /* Load Bulma before this file; these rules refine its components without replacing the framework. */
 
-/* Theme tokens define the shared archival palette, readable surfaces, and semantic status colors. */
+/* Ermine parchment, Imperial Azure, and heraldic Or define the light-mode archive palette. */
 :root {
   color-scheme: light;
-  --paper: #FAF8F5;
-  --surface: #FFFFFF;
-  --surface-raised: #FFFFFF;
-  --ink: #1E293B;
-  --muted: #475569;
-  --accent: #9A7B2C;
-  --accent-contrast: #6F5818;
-  --border: #CBD5E1;
-  --border-strong: #94A3B8;
-  --crimson: #8F2638;
-  --crimson-soft: #FCEDEF;
-  --success: #236449;
-  --success-soft: #E8F4EE;
-  --pending: #785B12;
-  --pending-soft: #F8F1D9;
-  --focus-ring: #2563EB;
+  --paper: #F5F0E6;
+  --surface: #FFFCF5;
+  --surface-raised: #F0E7D7;
+  --ink: #18304F;
+  --muted: #536176;
+  --accent: #76570F;
+  --accent-contrast: #173C64;
+  --border: #8F7D59;
+  --border-strong: #74603A;
+  --crimson: #7D1E2B;
+  --crimson-soft: #F8E7E8;
+  --success: #1D5A3D;
+  --success-soft: #E5F1E8;
+  --pending: #6A4A08;
+  --pending-soft: #F6EDCE;
+  --focus-ring: #1E4F91;
   --shadow-card: 0 0.75rem 2rem rgb(30 41 59 / 8%);
   --font-display: "Merriweather", "Source Serif 4", Georgia, serif;
   --font-ui: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Dark theme overrides preserve contrast while shifting paper, ink, and brass surfaces. */
+/* Midnight Azure and obsidian velvet surfaces pair with muted antique gold and ermine text. */
 [data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0F172A;
-  --surface: #1E293B;
-  --surface-raised: #263449;
-  --ink: #F1F5F9;
-  --muted: #CBD5E1;
-  --accent: #D4AF37;
-  --accent-contrast: #F4D977;
-  --border: #334155;
-  --border-strong: #64748B;
-  --crimson: #FF9AA9;
-  --crimson-soft: #492832;
-  --success: #8FE0B6;
-  --success-soft: #173C31;
-  --pending: #F2D477;
-  --pending-soft: #463B1D;
-  --focus-ring: #93C5FD;
+  --paper: #0C1726;
+  --surface: #15263D;
+  --surface-raised: #20334D;
+  --ink: #F7F1E5;
+  --muted: #D0C7B5;
+  --accent: #B99A52;
+  --accent-contrast: #B99A52;
+  --border: #71819B;
+  --border-strong: #9A814A;
+  --crimson: #FFABB4;
+  --crimson-soft: #4A2630;
+  --success: #9BE0B5;
+  --success-soft: #1B3C31;
+  --pending: #F3D479;
+  --pending-soft: #45371C;
+  --focus-ring: #9ACBFF;
   --shadow-card: 0 0.75rem 2rem rgb(0 0 0 / 24%);
 }
 
@@ -82,6 +82,36 @@ body,
   background-color: var(--surface);
   border-color: var(--border);
   color: var(--ink);
+}
+
+/* Bulma primary actions use Imperial Azure in light mode and luminous gold in dark mode. */
+.button.is-primary {
+  border-color: var(--accent-contrast);
+  background-color: var(--accent-contrast);
+  color: var(--surface);
+}
+
+.button.is-primary:hover,
+.button.is-primary.is-hovered {
+  filter: brightness(0.92);
+  color: var(--surface);
+}
+
+.button.is-light {
+  border-color: var(--border);
+  background-color: var(--surface-raised);
+  color: var(--accent-contrast);
+}
+
+.button.is-light:hover,
+.button.is-light.is-hovered {
+  border-color: var(--accent);
+  background-color: var(--surface);
+  color: var(--ink);
+}
+
+.select:not(.is-multiple):not(.is-loading)::after {
+  border-color: var(--accent-contrast);
 }
 
 .input::placeholder,
@@ -244,7 +274,7 @@ pre,
   font-size: clamp(1.2rem, 1rem + 1vw, 1.65rem);
 }
 
-/* Track seals and review-state banners use both color and labels for clear identification. */
+/* Academic seals use Azure/Or; Olympiad and revision marks use Gules with gold framing. */
 .badge-academic,
 .badge-olympiad {
   display: inline-flex;
