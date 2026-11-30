@@ -1,11 +1,10 @@
 'use strict'; require('dotenv').config();
 
-// Load local environment values before opening the SQLite database.
-// Node's filesystem and path helpers ensure the database directory exists and
-// keep the default database location independent of the process working directory.
+// Load local environment values before opening a local or remote database client.
 const fs = require('node:fs');
 const path = require('node:path');
-const Database = require('better-sqlite3');
+const { createClient } = require('@libsql/client');
+const databaseClient = require('./client');
 
 // Import canonical track and category values so seed records stay in sync with
 // the selectors and validation rules used by the rest of the application.
@@ -14,12 +13,11 @@ const {
   INTERNATIONAL_OLYMPIADS,
   MATERIAL_CATEGORIES
 } = require('../config/taxonomy');
-// Keep seeded account standings consistent with the qualified records they receive.
-const { recalculateUserStanding } = require('../utils/pointsEngine');
-
-// Keep the default file beside this initializer; callers may pass another path
-// (including :memory:) when running isolated setup checks.
+// Keep the fallback path beside this initializer and support isolated test files.
 const DEFAULT_DATABASE_PATH = path.join(__dirname, 'archive.db');
+const SAMPLE_TURSO_URL = 'libsql://your-db-name.turso.io';
+const SAMPLE_TURSO_TOKEN = 'your_turso_auth_token_here';
+const PROOFREADER_POINTS_PER_REVIEW = 2;
 
 // Each statement creates one table; separate prepared statements keep schema
 // setup explicit and avoid sending multi-statement SQL through a single prepare.
@@ -162,89 +160,174 @@ const SCHEMA_STATEMENTS = [
   )`
 ];
 
-// Prepare all seed reads and writes once; values from sample records are always
-// passed as bindings rather than interpolated into SQL strings.
-function prepareSeedStatements(db) {
+// Keep seed SQL parameterized; every operation passes its values through args.
+function createSeedStatements(db) {
+  const execute = (sql, args = []) => db.execute({ sql, args });
+
   return {
-    insertUser: db.prepare(`
+    insertUser(user) {
+      return execute(`
       INSERT OR IGNORE INTO users
         (username, display_name, email, password_hash, batch_year, affiliation,
          org_tags, cv_bio, role, maker_points, proofreader_points)
       VALUES
-        (@username, @displayName, @email, NULL, @batchYear, @affiliation,
-         @orgTags, @bio, @role, 0, 0)
-    `),
-    getUserId: db.prepare('SELECT id FROM users WHERE username = ?'),
-    insertTitle: db.prepare(`
+        (?, ?, ?, NULL, ?, ?, ?, ?, ?, 0, 0)
+    `, [
+        user.username,
+        user.displayName,
+        user.email,
+        user.batchYear,
+        user.affiliation,
+        user.orgTags,
+        user.bio,
+        user.role
+      ]);
+    },
+    getUserId(username) {
+      return execute('SELECT id FROM users WHERE username = ?', [username]);
+    },
+    insertTitle(title) {
+      return execute(`
       INSERT OR IGNORE INTO titles_catalog
         (track_type, min_points, title_name, perks_description, badge_motif)
       VALUES (?, ?, ?, ?, ?)
-    `),
-    insertBadge: db.prepare(`
+    `, title);
+    },
+    insertBadge(badge) {
+      return execute(`
       INSERT OR IGNORE INTO badges (slug, name, description, icon_motif)
       VALUES (?, ?, ?, ?)
-    `),
-    insertPaperIfMissing: db.prepare(`
+    `, badge);
+    },
+    insertPaperIfMissing(paper) {
+      return execute(`
       INSERT INTO papers
         (author_id, title, abstract, body_markdown, track, category, discipline,
          review_status, panel_notes, is_anonymous, anon_alias)
-      SELECT @authorId, @title, @abstract, @body, @track, @category, @discipline,
-             @status, @panelNotes, @isAnonymous, @anonAlias
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE NOT EXISTS (
         SELECT 1 FROM papers
-        WHERE author_id = @authorId AND title = @title AND track = @track
+        WHERE author_id = ? AND title = ? AND track = ?
       )
-    `),
-    getPaperId: db.prepare(`
+    `, [
+        paper.authorId,
+        paper.title,
+        paper.abstract,
+        paper.body,
+        paper.track,
+        paper.category,
+        paper.discipline,
+        paper.status,
+        paper.panelNotes,
+        paper.isAnonymous,
+        paper.anonAlias,
+        paper.authorId,
+        paper.title,
+        paper.track
+      ]);
+    },
+    getPaperId(authorId, title, track) {
+      return execute(`
       SELECT id FROM papers
       WHERE author_id = ? AND title = ? AND track = ?
-    `),
-    insertPeerReviewIfMissing: db.prepare(`
+    `, [authorId, title, track]);
+    },
+    insertPeerReviewIfMissing(review) {
+      return execute(`
       INSERT OR IGNORE INTO peer_reviews
         (paper_id, reviewer_id, verdict, rubric_accuracy, rubric_clarity,
          feedback_markdown, is_helpful_verified, is_anonymous, anon_alias)
       VALUES
-        (@paperId, @reviewerId, @verdict, @accuracy, @clarity,
-         @feedback, @helpful, @isAnonymous, @anonAlias)
-    `),
-    insertPanelEvaluationIfMissing: db.prepare(`
+        (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [
+        review.paperId,
+        review.reviewerId,
+        review.verdict,
+        review.accuracy,
+        review.clarity,
+        review.feedback,
+        review.helpful,
+        review.isAnonymous,
+        review.anonAlias
+      ]);
+    },
+    insertPanelEvaluationIfMissing(evaluation) {
+      return execute(`
       INSERT OR IGNORE INTO panel_evaluations
         (paper_id, panelist_id, org_affiliation, score_rigor, score_clarity,
          score_originality, decision, remarks)
       VALUES
-        (@paperId, @panelistId, @org, @rigor, @clarity, @originality,
-         @decision, @remarks)
-    `),
-    insertThreadIfMissing: db.prepare(`
+        (?, ?, ?, ?, ?, ?, ?, ?)
+    `, [
+        evaluation.paperId,
+        evaluation.panelistId,
+        evaluation.org,
+        evaluation.rigor,
+        evaluation.clarity,
+        evaluation.originality,
+        evaluation.decision,
+        evaluation.remarks
+      ]);
+    },
+    insertThreadIfMissing(thread) {
+      return execute(`
       INSERT INTO threads
         (author_id, title, body_markdown, discipline, is_solved,
          is_anonymous, anon_alias)
-      SELECT @authorId, @title, @body, @discipline, @isSolved, @isAnonymous, @anonAlias
+      SELECT ?, ?, ?, ?, ?, ?, ?
       WHERE NOT EXISTS (
-        SELECT 1 FROM threads WHERE author_id = @authorId AND title = @title
+        SELECT 1 FROM threads WHERE author_id = ? AND title = ?
       )
-    `),
-    getThreadId: db.prepare(`
+    `, [
+        thread.authorId,
+        thread.title,
+        thread.body,
+        thread.discipline,
+        thread.isSolved,
+        thread.isAnonymous,
+        thread.anonAlias,
+        thread.authorId,
+        thread.title
+      ]);
+    },
+    getThreadId(authorId, title) {
+      return execute(`
       SELECT id FROM threads WHERE author_id = ? AND title = ?
-    `),
-    insertCommentIfMissing: db.prepare(`
+    `, [authorId, title]);
+    },
+    insertCommentIfMissing(comment) {
+      return execute(`
       INSERT INTO comments
         (author_id, paper_id, thread_id, body_markdown, is_verified_solution,
          is_anonymous, anon_alias)
-      SELECT @authorId, @paperId, @threadId, @body, @isVerified,
-             @isAnonymous, @anonAlias
+      SELECT ?, ?, ?, ?, ?, ?, ?
       WHERE NOT EXISTS (
         SELECT 1 FROM comments
-        WHERE author_id = @authorId
-          AND body_markdown = @body
-          AND paper_id IS @paperId
-          AND thread_id IS @threadId
+        WHERE author_id = ?
+          AND body_markdown = ?
+          AND paper_id IS ?
+          AND thread_id IS ?
       )
-    `),
-    insertUserBadge: db.prepare(`
+    `, [
+        comment.authorId,
+        comment.paperId,
+        comment.threadId,
+        comment.body,
+        comment.isVerified,
+        comment.isAnonymous,
+        comment.anonAlias,
+        comment.authorId,
+        comment.body,
+        comment.paperId,
+        comment.threadId
+      ]);
+    },
+    insertUserBadge(userId, badgeSlug) {
+      return execute(`
       INSERT OR IGNORE INTO user_badges (user_id, badge_id)
       SELECT ?, id FROM badges WHERE slug = ?
-    `)
+    `, [userId, badgeSlug]);
+    }
   };
 }
 
@@ -503,18 +586,18 @@ const SAMPLE_USER_BADGES = [
   ['panel_sample', 'panel-member']
 ];
 
-// Resolve a seeded account by its unique username so foreign keys use database
-// IDs rather than assuming any particular insertion order.
-function requireUserId(statements, username) {
-  const row = statements.getUserId.get(username);
+// Resolve a seeded account asynchronously so foreign keys use actual row IDs.
+async function requireUserId(statements, username) {
+  const result = await statements.getUserId(username);
+  const row = result.rows[0];
   if (!row) {
     throw new Error(`Seed user was not found: ${username}`);
   }
-  return row.id;
+  return Number(row.id);
 }
 
 // Convert a seed paper's stable key to its row ID for reviews and evaluations.
-function requirePaperId(statements, paperIds, paperKey) {
+function requirePaperId(paperIds, paperKey) {
   const paperId = paperIds.get(paperKey);
   if (!paperId) {
     throw new Error(`Seed paper was not found: ${paperKey}`);
@@ -544,28 +627,27 @@ function validateSeedTaxonomy() {
   }
 }
 
-// Apply idempotent sample inserts in dependency order inside the caller's
-// transaction so foreign-key references always point to existing rows.
-function seedDatabase(db) {
-  const statements = prepareSeedStatements(db);
+// Apply idempotent sample inserts in dependency order within one async transaction.
+async function seedDatabase(db) {
+  const statements = createSeedStatements(db);
   const paperIds = new Map();
   const threadIds = new Map();
 
   for (const user of SAMPLE_USERS) {
-    statements.insertUser.run(user);
+    await statements.insertUser(user);
   }
 
   for (const title of SAMPLE_TITLES) {
-    statements.insertTitle.run(...title);
+    await statements.insertTitle(title);
   }
 
   for (const badge of SAMPLE_BADGES) {
-    statements.insertBadge.run(...badge);
+    await statements.insertBadge(badge);
   }
 
   for (const paper of SAMPLE_PAPERS) {
-    const authorId = requireUserId(statements, paper.author);
-    statements.insertPaperIfMissing.run({
+    const authorId = await requireUserId(statements, paper.author);
+    await statements.insertPaperIfMissing({
       authorId,
       title: paper.title,
       abstract: paper.abstract,
@@ -579,19 +661,20 @@ function seedDatabase(db) {
       anonAlias: paper.anonAlias
     });
 
-    const row = statements.getPaperId.get(authorId, paper.title, paper.track);
+    const result = await statements.getPaperId(authorId, paper.title, paper.track);
+    const row = result.rows[0];
     if (!row) {
       throw new Error(`Seed paper insert failed: ${paper.title}`);
     }
-    paperIds.set(paper.key, row.id);
+    paperIds.set(paper.key, Number(row.id));
   }
 
   for (const review of SAMPLE_PEER_REVIEWS) {
     const [paperKey, reviewerUsername, verdict, accuracy, clarity,
       feedback, helpful, isAnonymous, anonAlias] = review;
-    statements.insertPeerReviewIfMissing.run({
-      paperId: requirePaperId(statements, paperIds, paperKey),
-      reviewerId: requireUserId(statements, reviewerUsername),
+    await statements.insertPeerReviewIfMissing({
+      paperId: requirePaperId(paperIds, paperKey),
+      reviewerId: await requireUserId(statements, reviewerUsername),
       verdict,
       accuracy,
       clarity,
@@ -604,9 +687,9 @@ function seedDatabase(db) {
 
   for (const evaluation of SAMPLE_PANEL_EVALUATIONS) {
     const [paperKey, org, rigor, clarity, originality, decision, remarks] = evaluation;
-    statements.insertPanelEvaluationIfMissing.run({
-      paperId: requirePaperId(statements, paperIds, paperKey),
-      panelistId: requireUserId(statements, 'panel_sample'),
+    await statements.insertPanelEvaluationIfMissing({
+      paperId: requirePaperId(paperIds, paperKey),
+      panelistId: await requireUserId(statements, 'panel_sample'),
       org,
       rigor,
       clarity,
@@ -617,8 +700,8 @@ function seedDatabase(db) {
   }
 
   for (const thread of SAMPLE_THREADS) {
-    const authorId = requireUserId(statements, thread.author);
-    statements.insertThreadIfMissing.run({
+    const authorId = await requireUserId(statements, thread.author);
+    await statements.insertThreadIfMissing({
       authorId,
       title: thread.title,
       body: thread.body,
@@ -628,30 +711,35 @@ function seedDatabase(db) {
       anonAlias: thread.anonAlias
     });
 
-    const row = statements.getThreadId.get(authorId, thread.title);
+    const result = await statements.getThreadId(authorId, thread.title);
+    const row = result.rows[0];
     if (!row) {
       throw new Error(`Seed thread insert failed: ${thread.title}`);
     }
-    threadIds.set(`${thread.author}:${thread.title}`, row.id);
+    threadIds.set(`${thread.author}:${thread.title}`, Number(row.id));
   }
 
   for (const comment of SAMPLE_COMMENTS) {
     const isPaperComment = Boolean(comment.paperTitle);
     const targetAuthor = isPaperComment ? comment.paperAuthor : comment.threadAuthor;
     const targetTitle = isPaperComment ? comment.paperTitle : comment.threadTitle;
-    const paperId = isPaperComment
-      ? statements.getPaperId.get(
-        requireUserId(statements, targetAuthor),
-        targetTitle,
-        SAMPLE_PAPERS.find((paper) => paper.title === targetTitle).track
-      ).id
+    const paper = isPaperComment
+      ? SAMPLE_PAPERS.find((samplePaper) => samplePaper.title === targetTitle)
       : null;
+    if (isPaperComment && !paper) {
+      throw new Error(`Seed comment references unknown paper: ${targetTitle}`);
+    }
+
+    const paperId = paper ? requirePaperId(paperIds, paper.key) : null;
     const threadId = isPaperComment
       ? null
-      : threadIds.get(`${targetAuthor}:${targetTitle}`);
+      : threadIds.get(`${targetAuthor}:${targetTitle}`) || null;
+    if (!isPaperComment && !threadId) {
+      throw new Error(`Seed comment references unknown thread: ${targetTitle}`);
+    }
 
-    statements.insertCommentIfMissing.run({
-      authorId: requireUserId(statements, comment.author),
+    await statements.insertCommentIfMissing({
+      authorId: await requireUserId(statements, comment.author),
       paperId,
       threadId,
       body: comment.body,
@@ -662,58 +750,182 @@ function seedDatabase(db) {
   }
 
   for (const [username, badgeSlug] of SAMPLE_USER_BADGES) {
-    statements.insertUserBadge.run(requireUserId(statements, username), badgeSlug);
+    await statements.insertUserBadge(await requireUserId(statements, username), badgeSlug);
   }
 }
 
-// Create the schema and sample content atomically, with SQLite foreign-key
-// enforcement enabled before the transaction begins.
-function initializeDatabase(databasePath = DEFAULT_DATABASE_PATH) {
-  if (databasePath !== ':memory:') {
-    fs.mkdirSync(path.dirname(path.resolve(databasePath)), { recursive: true });
-  }
+// Recalculate seed users' separate maker/proofreader totals from qualified source rows.
+async function recalculateSeedStandings(db) {
+  for (const user of SAMPLE_USERS) {
+    const userResult = await db.execute({
+      sql: 'SELECT id FROM users WHERE username = ?',
+      args: [user.username]
+    });
+    const userRow = userResult.rows[0];
+    if (!userRow) {
+      throw new Error(`Seed user was not found after initialization: ${user.username}`);
+    }
+    const userId = Number(userRow.id);
 
-  validateSeedTaxonomy();
-
-  const db = new Database(databasePath);
-  try {
-    db.pragma('foreign_keys = ON');
-    db.pragma('journal_mode = WAL');
-
-    const initialize = db.transaction(() => {
-      for (const schemaSql of SCHEMA_STATEMENTS) {
-        db.prepare(schemaSql).run();
+    const papersResult = await db.execute({
+      sql: `
+        SELECT category, COUNT(*) AS contribution_count
+        FROM papers
+        WHERE author_id = ? AND review_status = 'qualified'
+        GROUP BY category
+      `,
+      args: [userId]
+    });
+    let makerPoints = 0;
+    for (const contribution of papersResult.rows) {
+      const category = String(contribution.category);
+      if (!Object.prototype.hasOwnProperty.call(MATERIAL_CATEGORIES, category)) {
+        throw new Error(`Unknown qualified paper category: ${category}`);
       }
-      seedDatabase(db);
+      makerPoints += MATERIAL_CATEGORIES[category].points *
+        Number(contribution.contribution_count);
+    }
+
+    const reviewsResult = await db.execute({
+      sql: `
+        SELECT COUNT(*) AS review_count
+        FROM peer_reviews
+        WHERE reviewer_id = ? AND is_helpful_verified = 1
+      `,
+      args: [userId]
+    });
+    const proofreaderPoints = Number(reviewsResult.rows[0].review_count) *
+      PROOFREADER_POINTS_PER_REVIEW;
+    const makerTitleResult = await db.execute({
+      sql: `
+        SELECT title_name
+        FROM titles_catalog
+        WHERE track_type = ? AND min_points <= ?
+        ORDER BY min_points DESC
+        LIMIT 1
+      `,
+      args: ['maker', makerPoints]
+    });
+    const proofreaderTitleResult = await db.execute({
+      sql: `
+        SELECT title_name
+        FROM titles_catalog
+        WHERE track_type = ? AND min_points <= ?
+        ORDER BY min_points DESC
+        LIMIT 1
+      `,
+      args: ['proofreader', proofreaderPoints]
     });
 
-    initialize();
+    await db.execute({
+      sql: `
+        UPDATE users
+        SET maker_points = ?,
+            proofreader_points = ?,
+            current_maker_title = ?,
+            current_proofreader_title = ?
+        WHERE id = ?
+      `,
+      args: [
+        makerPoints,
+        proofreaderPoints,
+        makerTitleResult.rows[0] ? makerTitleResult.rows[0].title_name : null,
+        proofreaderTitleResult.rows[0] ? proofreaderTitleResult.rows[0].title_name : null,
+        userId
+      ]
+    });
+  }
+}
 
-    // Recompute seeded ladders only after their papers, reviews, and titles exist.
-    const getSeedUserId = db.prepare('SELECT id FROM users WHERE username = ?');
-    for (const user of SAMPLE_USERS) {
-      const row = getSeedUserId.get(user.username);
-      if (!row) {
-        throw new Error(`Seed user was not found after initialization: ${user.username}`);
-      }
-      recalculateUserStanding(db, row.id);
-    }
-  } finally {
-    db.close();
+// Convert a caller-supplied path into an isolated local libSQL client for tests.
+function createLocalClient(databasePath) {
+  if (databasePath === ':memory:') {
+    return createClient({ url: 'file::memory:' });
   }
 
-  return databasePath;
+  const resolvedPath = path.resolve(databasePath);
+  fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
+  return createClient({ url: `file:${resolvedPath}` });
 }
 
-// Running this file directly creates db/archive.db; requiring it exposes the
-// initializer without performing filesystem or database work as a side effect.
+// Return the selected database target without exposing the sample credential values.
+function getDefaultDatabaseTarget() {
+  const databaseUrl = process.env.TURSO_DATABASE_URL;
+  const authToken = process.env.TURSO_AUTH_TOKEN;
+  const hasTursoCredentials = Boolean(
+    databaseUrl &&
+    authToken &&
+    databaseUrl !== SAMPLE_TURSO_URL &&
+    authToken !== SAMPLE_TURSO_TOKEN
+  );
+  return hasTursoCredentials ? databaseUrl : DEFAULT_DATABASE_PATH;
+}
+
+// Create schema and seed rows atomically using async libSQL transaction calls.
+async function initializeDatabase(databasePath) {
+  validateSeedTaxonomy();
+
+  const db = databasePath === undefined
+    ? databaseClient
+    : createLocalClient(databasePath);
+  const ownsClient = db !== databaseClient;
+
+  try {
+    await db.execute({ sql: 'PRAGMA foreign_keys = ON', args: [] });
+    const foreignKeysResult = await db.execute({ sql: 'PRAGMA foreign_keys', args: [] });
+    if (!foreignKeysResult.rows[0] || Number(foreignKeysResult.rows[0].foreign_keys) !== 1) {
+      throw new Error('SQLite foreign-key enforcement could not be enabled.');
+    }
+
+    const transaction = await db.transaction('write');
+    try {
+      for (const schemaSql of SCHEMA_STATEMENTS) {
+        await transaction.execute({ sql: schemaSql, args: [] });
+      }
+      await seedDatabase(transaction);
+      await recalculateSeedStandings(transaction);
+
+      const violations = await transaction.execute({
+        sql: 'PRAGMA foreign_key_check',
+        args: []
+      });
+      if (violations.rows.length > 0) {
+        throw new Error('Seed data violates one or more database foreign keys.');
+      }
+
+      await transaction.commit();
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
+  } finally {
+    if (ownsClient) {
+      await db.close();
+    }
+  }
+
+  return databasePath || getDefaultDatabaseTarget();
+}
+
+// Report CLI failures and close the shared client so init-db exits cleanly.
+async function runInitializer() {
+  try {
+    const databaseTarget = await initializeDatabase();
+    console.log(`Initialized archive database at ${databaseTarget}`);
+  } catch (error) {
+    console.error('Database initialization failed:', error);
+    process.exitCode = 1;
+  } finally {
+    await databaseClient.close();
+  }
+}
+
+// Direct execution initializes the selected local or remote database.
 if (require.main === module) {
-  const databasePath = initializeDatabase();
-  console.log(`Initialized archive database at ${databasePath}`);
+  runInitializer();
 }
 
-// Export a single explicit entry point so tests and setup scripts can choose
-// their own database path without duplicating initialization logic.
+// Export the async initializer for setup scripts and isolated database tests.
 module.exports = {
   initializeDatabase
 };

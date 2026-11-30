@@ -42,53 +42,39 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Constant / function / schema |
 |---|---|
-| 1–24 | Dotenv initialization, runtime imports, taxonomy/standing imports, and default `db/archive.db` path |
-| 26–163 | `SCHEMA_STATEMENTS` — prepared DDL definitions for all database tables |
-| 28–44 | `users` table: account, role, affiliation, profile, and separate point totals |
-| 47–71 | `papers` table: track/category, archive metadata, review state, files, and anonymity |
-| 75–88 | `peer_reviews` table: verdict, rubric scores, feedback, and verified-helpful flag |
-| 92–104 | `panel_evaluations` table: committee rubric, decision, affiliation, and remarks |
-| 107–117 | `threads` table: standalone discipline discussions and solved/anonymity state |
-| 120–132 | `comments` table: paper or thread reply, with exactly one target required |
-| 136–145 | `titles_catalog` table: separate maker and proofreader thresholds |
-| 148–154 | `badges` table: reusable badge metadata |
-| 157–163 | `user_badges` table: unique user/badge awards |
-| 167–250 | `prepareSeedStatements(db)` — prepared statements for every seed lookup and write |
-| 253–304 | `SAMPLE_USERS` — non-login demo scholar and panel-member records |
-| 308–316 | `SAMPLE_TITLES` — maker and proofreader title thresholds/perks |
-| 319–323 | `SAMPLE_BADGES` — badge catalog examples |
-| 327–412 | `SAMPLE_PAPERS` — both tracks across qualified, pending, and revision states |
-| 416–427 | `SAMPLE_PEER_REVIEWS` — positive, pending, and revision-requesting feedback examples |
-| 431–434 | `SAMPLE_PANEL_EVALUATIONS` — qualifying committee evaluations |
-| 437–465 | `SAMPLE_THREADS` — standalone forum examples |
-| 469–497 | `SAMPLE_COMMENTS` — paper discussion and thread replies/verified solution |
-| 500–504 | `SAMPLE_USER_BADGES` — example user-to-badge awards |
-| 508–515 | `requireUserId(statements, username)` — resolves a sample user or throws |
-| 517–525 | `requirePaperId(statements, paperIds, paperKey)` — resolves a seeded paper or throws |
-| 527–547 | `validateSeedTaxonomy()` — checks sample disciplines and categories against `config/taxonomy.js` |
-| 549–669 | `seedDatabase(db)` — inserts demo records in foreign-key dependency order |
-| 671–706 | `initializeDatabase(databasePath)` — enables foreign keys, seeds in a transaction, then recalculates sample standings |
-| 710–713 | Direct-execution guard — initializes the default database and reports its path |
-| 717–719 | `module.exports` — exports `initializeDatabase` for setup scripts and tests |
+| 1–23 | Dotenv initialization, libSQL client and runtime imports, taxonomy imports, and local fallback path |
+| 25–163 | `SCHEMA_STATEMENTS` — table definitions for users, papers, reviews, evaluations, forum, ladders, and badges |
+| 165–335 | `createSeedStatements(db)` — parameterized async SQL operations using `db.execute({ sql, args })` |
+| 337–589 | Sample scholar, title, badge, paper, review, evaluation, thread, comment, and badge-award data |
+| 591–599 | `requireUserId(statements, username)` — asynchronously resolves a sample user or throws |
+| 601–609 | `requirePaperId(paperIds, paperKey)` — resolves a seeded paper from its stable key or throws |
+| 611–630 | `validateSeedTaxonomy()` — checks sample disciplines and categories against `config/taxonomy.js` |
+| 632–757 | `seedDatabase(db)` — asynchronously inserts demo records in foreign-key dependency order |
+| 759–840 | `recalculateSeedStandings(db)` — derives maker/proofreader totals and titles from qualified source rows |
+| 842–851 | `createLocalClient(databasePath)` — creates an isolated libSQL client for a file or in-memory database |
+| 853–864 | `getDefaultDatabaseTarget()` — reports Turso when real credentials are configured, otherwise the local archive path |
+| 866–909 | `initializeDatabase(databasePath)` — enables and verifies foreign keys, then creates, seeds, recalculates, and checks within a write transaction |
+| 912–928 | `runInitializer()` — executes the CLI workflow, reports errors, and closes the shared client |
+| 930–932 | `module.exports` — exports `initializeDatabase` for setup scripts and isolated tests |
 
 #### Purpose & Data Flow
 
-- Running `node db/init.js` creates `db/archive.db`; importing the module does not initialize a database as a side effect. Callers may pass a different file path or `:memory:` to `initializeDatabase`.
-- `initializeDatabase` enables SQLite foreign-key enforcement, creates each table with a prepared DDL statement, and runs all sample inserts in one transaction. After seeding, it recomputes each sample account's standing with `recalculateUserStanding`, so profile ladders reflect seeded qualified papers and helpful reviews.
-- `prepareSeedStatements` prepares parameterized SQL once. Seed values are passed as bindings; no seed data is interpolated into SQL.
+- Running `npm run init-db` loads `.env` and initializes Turso when both non-placeholder cloud credentials are configured; otherwise it initializes the local `db/archive.db`. Importing the module does not initialize a database as a side effect. Tests and setup scripts may pass a separate file path or `:memory:` to `initializeDatabase`.
+- `initializeDatabase` enables and verifies SQLite foreign-key enforcement before opening a write transaction. It creates all tables, inserts sample rows, recalculates seed-user standings, checks foreign-key integrity, and commits atomically; failures roll the transaction back and are reported by the CLI with a non-zero exit status.
+- `createSeedStatements` uses parameterized asynchronous `db.execute({ sql, args })` calls. Seed values are passed as arguments; no seed data is interpolated into SQL.
 - Seed user and badge inserts are repeat-safe. Seed papers, threads, and comments are checked by stable author/title or body/target combinations; unique constraints protect reviews, evaluations, titles, and badge awards.
-- `seedDatabase` inserts parent rows before dependent rows, resolves actual database IDs by unique usernames/titles, and throws explicitly if a required seed row cannot be resolved.
+- `seedDatabase` inserts parent rows before dependent rows, resolves actual database IDs by unique usernames/titles, and throws explicitly if a required seed row cannot be resolved. `recalculateSeedStandings` applies category weights only to qualified papers, awards two proofreader points for each verified helpful review, and selects the highest matching title from `titles_catalog`.
 - `validateSeedTaxonomy` prevents sample paper disciplines/categories from drifting away from `config/taxonomy.js`.
 - The sample users have `NULL` password hashes and are not usable as login accounts. Qualified sample papers have positive community feedback and qualifying panel scores; pending and needs-revision examples remain available for lifecycle display.
 
 #### Governance/Guardrail Verification
 
-- `PRAGMA foreign_keys = ON` is set before schema/seed work; user, paper, review, panel, thread, comment, title, and badge relations use foreign keys.
-- Database reads and writes in the seed pipeline use prepared statements. `better-sqlite3`'s `pragma` API configures SQLite pragmas; no request-provided values are accepted by this initializer.
+- `PRAGMA foreign_keys = ON` is set and verified before schema/seed work; user, paper, review, panel, thread, comment, title, and badge relations use foreign keys. A final `PRAGMA foreign_key_check` runs before commit.
+- Database reads and writes in the seed pipeline use parameterized libSQL `execute` calls; no request-provided values are accepted by this initializer.
 - Table checks constrain role, track, category, verdict, status, point ranges, rubric ranges, boolean flags, and valid comment target shape.
 - Sample author, reviewer, panelist, and comment identities are stored privately by foreign-key ID. Anonymous sample rows carry a public alias; public masking remains a responsibility of controllers/views and is not implemented by database initialization.
-- The seed data does not implement manual request validation, peer-review status transitions, or qualification decisions. Those remain application/controller responsibilities.
-- Maker/proofreader point calculations and title advancement use the shared points engine. Initialization recomputes demo standings only after inserting the qualified papers, helpful reviews, and title catalog; actual maker points still derive only from qualified materials.
+- The seed data does not implement manual request validation, peer-review status transitions, or qualification decisions. Those remain application/controller responsibilities. `utils/pointsEngine.js` and runtime controllers continue to use synchronous `better-sqlite3`; this async refactor applies to initialization only.
+- Initialization recomputes demo standings after inserting qualified papers, verified helpful reviews, and the title catalog; maker points derive only from qualified materials, and proofreader points derive only from verified helpful reviews.
 
 ## Prompt 1.3 — Server Bootstrap and Manual Validation
 
@@ -178,8 +164,8 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File and lines | Purpose |
 |---|---|
-| `package.json` 1–14 | Defines `npm run dev`, `npm run init-db`, and the runtime dependencies, including `dotenv` |
-| `package-lock.json` 1–1096 | Pins the resolved npm dependency tree for repeatable installation; no functions |
+| `package.json` 1–21 | Defines `npm run dev`, `npm run init-db`, cloud adapter dependencies, and a patched transitive Zod version |
+| `package-lock.json` 1–1712 | Pins the resolved npm dependency tree for repeatable installation; no functions |
 | `.gitignore` 1–7 | Excludes installed dependencies, local environment files, and `db/archive.db` |
 | `.env.example` 1–5 | Safe-to-commit local environment template with placeholder values |
 | `.env` 1–5 | Local environment values; ignored by Git and currently contains placeholders |
@@ -189,15 +175,63 @@ This file defines constants only; it has no functions, request inputs, database 
 - `package.json` is the direct dependency manifest used by npm; `package-lock.json` records exact transitive resolutions.
 - `dotenv` reads `.env` for local runs. `.env.example` documents the five required variable names and placeholder values; replace placeholders locally only.
 - `npm run dev` starts `app.js`, which listens on `PORT` or defaults to port `3001`.
-- `npm run init-db` runs `db/init.js` to create the schema and seed repeat-safe sample records in `db/archive.db`.
+- `npm run init-db` runs the async libSQL initializer. It selects Turso when both non-placeholder cloud credentials are configured and otherwise creates/updates the local `db/archive.db`.
 - `.env`, `.env.local`, and `/db/archive.db` are ignored; `.env.example` remains available to copy when setting up a new environment.
 - `node_modules/` is generated from those manifests and is not source-controlled.
 
 #### Governance/Guardrail Verification
 
-- Runtime dependencies include the locked Express/EJS/session/SQLite stack and Multer for multipart file parsing.
+- Runtime dependencies include the locked Express/EJS/session/SQLite stack, Multer, `dotenv`, `@libsql/client`, and `@vercel/blob`.
+- The npm override pins `@vercel/cli-config`'s transitive Zod dependency to patched version `4.6.7`.
 - No real Turso or Vercel credentials are stored in the template; local secret files and the mutable database are excluded from Git.
 - No forbidden framework, ORM, schema-validation library, JWT, or container dependency is introduced.
+
+## Prompt 7.1 — Vercel and Cloud Database Adapters
+
+### `db/client.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–5 | Strict mode, dotenv loading, and `@libsql/client` import |
+| 7–17 | Turso environment values and paired-configuration checks, including example-placeholder handling |
+| 19–25 | Partial-configuration check and production guard requiring Turso credentials |
+| 27–30 | `clientOptions` — remote Turso settings or local `file:db/archive.db` fallback |
+| 32–33 | `module.exports` — configured shared libSQL client |
+
+#### Purpose & Data Flow
+
+- The module loads `.env`, then creates one `@libsql/client` instance from `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+- The sample values in `.env` and `.env.example` are treated as unconfigured, so local development falls back to `file:db/archive.db`.
+- A partial Turso configuration fails explicitly. Production also fails when the Turso URL/token pair is absent rather than silently selecting a local file.
+- `vercel.json` builds `app.js` with `@vercel/node` and the current `public/css` and `public/js` assets with `@vercel/static`; static requests map to those files, while other requests reach `/app.js`.
+
+#### Governance/Guardrail Verification
+
+- The client does not accept request-supplied URLs or tokens; it reads only process environment configuration.
+- No real cloud credentials are stored in the repository. Local env files and the mutable SQLite archive remain ignored by Git.
+- The new client is an adapter only: existing controllers and `app.js` still use synchronous `better-sqlite3`, and upload routes still use local Multer storage. Migrating those consumers to async libSQL and Vercel Blob is a separate deployment step.
+
+### `vercel.json`
+
+#### Line Range & Signature
+
+| Lines | Configuration |
+|---|---|
+| 1–3 | Vercel configuration schema and version |
+| 4–13 | `builds` — `app.js` as `@vercel/node` and `public/**` as `@vercel/static` |
+| 14–23 | `routes` — serve `/css/*` and `/js/*` from `/public/*`, then route other requests to `/app.js` |
+
+#### Purpose & Data Flow
+
+- The static builder explicitly includes the current CSS and JavaScript assets in deployments with custom builders.
+- Static URL prefixes map to the corresponding files under `public/`; the catch-all sends application requests to the Express entry point.
+
+#### Governance/Guardrail Verification
+
+- Route patterns cover the existing `public/css` and `public/js` directories without changing templates or styles.
+- This routing configuration does not migrate local uploads or the existing synchronous SQLite consumers to cloud services.
 
 ## Prompt 2.1 — Empire Journal Theme
 
