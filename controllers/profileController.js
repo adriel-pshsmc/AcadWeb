@@ -2,6 +2,7 @@
 
 // Use the shared material labels and the panel's established organization tags.
 const { MATERIAL_CATEGORIES } = require('../config/taxonomy');
+const { calculateMakerPoints } = require('../utils/pointsEngine');
 const PANEL_ORG_TAGS = Object.freeze([
   'MTP',
   'TrOPhy',
@@ -78,7 +79,7 @@ function addCategoryLabels(papers) {
 async function renderProfile(req, res, db, profile, options) {
   const isOwner = Boolean(req.session && req.session.user &&
     Number(req.session.user.id) === Number(profile.id));
-  const [catalogResult, academicResult, olympiadResult, draftsResult] = await Promise.all([
+  const [catalogResult, academicResult, olympiadResult, makerContributionsResult] = await Promise.all([
     db.execute({
       sql: `
         SELECT track_type, min_points, title_name, perks_description, badge_motif
@@ -89,54 +90,54 @@ async function renderProfile(req, res, db, profile, options) {
     }),
     db.execute({
       sql: `
-        SELECT id, title, abstract, track, category, discipline, created_at
+        SELECT id, title, abstract, track, category, discipline, review_status, created_at
         FROM papers
-        WHERE author_id = ? AND track = 'academic'
-          AND review_status = 'qualified' AND is_anonymous = 0
+        WHERE author_id = ? AND track = 'academic' AND is_anonymous = 0
         ORDER BY created_at DESC, id DESC
       `,
       args: [profile.id]
     }),
     db.execute({
       sql: `
-        SELECT id, title, abstract, track, category, discipline, created_at
+        SELECT id, title, abstract, track, category, discipline, review_status, created_at
         FROM papers
-        WHERE author_id = ? AND track = 'olympiad'
-          AND review_status = 'qualified' AND is_anonymous = 0
+        WHERE author_id = ? AND track = 'olympiad' AND is_anonymous = 0
         ORDER BY created_at DESC, id DESC
       `,
       args: [profile.id]
     }),
-    isOwner
-      ? db.execute({
-        sql: `
-          SELECT id, title, abstract, track, category, discipline, created_at
-          FROM papers
-          WHERE author_id = ? AND review_status = 'needs_revision'
-            AND is_anonymous = 0
-          ORDER BY created_at DESC, id DESC
-        `,
-        args: [profile.id]
-      })
-      : Promise.resolve({ rows: [] })
+    db.execute({
+      sql: `
+        SELECT category,
+               COUNT(*) AS contribution_count,
+               SUM(CASE WHEN review_status = 'qualified' THEN 1 ELSE 0 END)
+                 AS accredited_count
+        FROM papers
+        WHERE author_id = ?
+        GROUP BY category
+      `,
+      args: [profile.id]
+    })
   ]);
   const titleCatalog = catalogResult.rows;
   const makerTiers = titleCatalog.filter((title) => title.track_type === 'maker');
   const proofreaderTiers = titleCatalog.filter((title) => title.track_type === 'proofreader');
-  const qualifiedAcademicPapers = addCategoryLabels(academicResult.rows);
-  const qualifiedOlympiadPapers = addCategoryLabels(olympiadResult.rows);
-  const privateRevisionDrafts = isOwner ? addCategoryLabels(draftsResult.rows) : [];
+  const academicPapers = addCategoryLabels(academicResult.rows);
+  const olympiadPapers = addCategoryLabels(olympiadResult.rows);
+  const makerPoints = calculateMakerPoints(makerContributionsResult.rows);
+  const currentMakerTier = makerTiers
+    .filter((tier) => Number(tier.min_points) <= makerPoints)
+    .pop() || null;
 
   return res.render('profile', {
     profile,
     isOwner,
     panelOrgTags: getPanelOrgTags(profile.org_tags),
-    qualifiedAcademicPapers,
-    qualifiedOlympiadPapers,
-    privateRevisionDrafts,
+    academicPapers,
+    olympiadPapers,
     makerLadder: buildLadder(
-      Number(profile.maker_points),
-      profile.current_maker_title,
+      makerPoints,
+      currentMakerTier ? currentMakerTier.title_name : null,
       makerTiers
     ),
     proofreaderLadder: buildLadder(
@@ -149,7 +150,7 @@ async function renderProfile(req, res, db, profile, options) {
   });
 }
 
-// Render a profile with public qualifications and owner-specific edit controls.
+// Render a profile with public deposits and owner-specific edit controls.
 async function showProfile(req, res, next) {
   const username = readUsername(req, res);
   if (username === null) {

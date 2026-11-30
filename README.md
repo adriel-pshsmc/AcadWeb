@@ -5,8 +5,9 @@ La Codex Agham is an academic and Olympiad reviewer archive with a collaborative
 ## Features
 
 - Search and browse academic reviewers, Olympiad materials, and active problem threads.
-- Deposit manuscripts with optional document, audio/video, and thumbnail uploads.
-- Submit peer reviews and panel evaluations; qualification controls reviewer-maker points.
+- Publish manuscripts immediately with optional document, audio/video, and thumbnail uploads.
+- Submit peer reviews and receive optional panel accreditation; every public deposit earns 2 maker points, with the larger category bonus on accreditation.
+- Maker totals remain 15/25/10 by material category: 2 points on publication and 13/23/8 additional points on accreditation.
 - Discuss standalone problems by discipline and mark verified solutions.
 - Use public anonymity while retaining private account ownership and revision rights.
 
@@ -34,7 +35,7 @@ The server listens on `PORT`, or port `3001` when `PORT` is unset. The example e
 | `TURSO_AUTH_TOKEN` | Authentication token paired with the Turso URL. |
 | `BLOB_READ_WRITE_TOKEN` | Authorizes document, media, and thumbnail uploads to Vercel Blob. |
 
-**Database target:** `npm run init-db` initializes the local `db/archive.db` when Turso credentials are unset or left at their example placeholders. If both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are configured, it initializes and seeds that remote Turso database instead. Confirm the target before running the command.
+**Database target:** `npm run init-db` initializes the local `db/archive.db` when Turso credentials are unset or left at their example placeholders. If both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are configured, it initializes and seeds that remote Turso database instead. It also refreshes seeded title descriptions and recomputes maker standings for existing users under the publication/accreditation point split; it does not rename or drop schema columns. Confirm the target before running the command.
 
 New file uploads use Vercel Blob and require `BLOB_READ_WRITE_TOKEN`. Local uploads are held in memory before they are sent to Blob; they are not persisted to the application filesystem.
 

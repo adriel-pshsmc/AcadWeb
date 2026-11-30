@@ -43,10 +43,11 @@
               <%= paper.public_author_name %>
             <% } %>
           </p>
+          <p class="help">This deposit is public immediately. Panel accreditation is optional and does not control access.</p>
         </div>
       </header>
 
-      <%# Track/category seals and the status banner make the paper's governance state explicit. %>
+      <%# Track/category seals and the status banner distinguish publication from accreditation. %>
       <section class="paper-detail-meta empire-double-rule" aria-label="Archive metadata">
         <div class="filter-pills">
           <% if (paper.track === 'academic') { %>
@@ -60,19 +61,19 @@
         </div>
 
         <% if (paper.review_status === 'qualified') { %>
-          <p class="status-qualified" role="status">Qualified by the panel</p>
+          <p class="status-accredited" role="status">Panel-accredited seal awarded</p>
         <% } else if (paper.review_status === 'needs_revision') { %>
           <div class="status-revision" role="alert">
             <% if (revisionRequestedByPeers) { %>
               <strong>Revision Requested by Peers</strong>
-              <p>Community reviews have requested changes. The author may upload a revised version below.</p>
+              <p>The paper remains public. The author may upload a revised version below.</p>
             <% } else { %>
               <strong>Revision Requested by Panel</strong>
-              <p>The panel has requested changes. The author may upload a revised version below.</p>
+              <p>The paper remains public without an accreditation seal. The author may upload a revised version below.</p>
             <% } %>
           </div>
         <% } else { %>
-          <p class="status-pending" role="status">Awaiting panel review</p>
+          <p class="status-unaccredited" role="status">Public · awaiting optional panel accreditation</p>
         <% } %>
       </section>
 
@@ -91,7 +92,7 @@
           </li>
           <li>
             <button type="button" data-tab-target="#paper-panel-evaluation" aria-selected="false">
-              Panel Rubric &amp; Evaluation
+              Panel Accreditation
             </button>
           </li>
           <li>
@@ -227,13 +228,13 @@
       </section>
 
       <%# Panel-only records are shown here without allowing public users to submit evaluations. %>
-      <section id="paper-panel-evaluation" class="tab-panel" aria-label="Panel rubric and evaluation" hidden>
+      <section id="paper-panel-evaluation" class="tab-panel" aria-label="Panel accreditation" hidden>
         <div class="empire-card">
-          <h2 class="empire-card__heading">Panel Rubric &amp; Evaluation</h2>
+          <h2 class="empire-card__heading">Panel Accreditation</h2>
           <% if (panelEvaluations.length > 0) { %>
             <% panelEvaluations.forEach(function (evaluation) { %>
               <article class="panel-evaluation">
-                <h3 class="title is-5"><%= evaluation.decision === 'qualified' ? 'Qualified' : 'Revision requested' %></h3>
+                <h3 class="title is-5"><%= evaluation.decision === 'qualified' ? 'Accreditation awarded' : 'Revision recommended' %></h3>
                 <p><%= evaluation.panelist_name %> · <%= evaluation.org_affiliation %></p>
                 <ul>
                   <li>Rigor: <%= evaluation.score_rigor %>/5</li>
@@ -287,7 +288,7 @@
       <% if (canRevise) { %>
         <details class="empire-card paper-revision-drawer" open>
           <summary class="empire-card__heading">Upload revised version</summary>
-          <p>Community or panel feedback requested changes. Update the manuscript and resubmit it for review.</p>
+          <p>Community or panel feedback recommended changes. The current version remains public; revise it if you want to seek accreditation again.</p>
           <% if (paper.body_markdown) { %>
             <details class="paper-current-version">
               <summary>View current manuscript</summary>

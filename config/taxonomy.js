@@ -35,19 +35,23 @@ const INTERNATIONAL_OLYMPIADS = [
   { code: 'IEO', name: 'International Economics Olympiad', localOrg: null }
 ];
 
-// Point weights are potential maker points and apply only after panel qualification.
+// Each deposit earns publication points immediately and the remaining weight
+// after panel accreditation; the total weight preserves the existing ladder.
 const MATERIAL_CATEGORIES = {
   self_written_material: {
     label: 'Self-Written Material',
-    points: 15
+    points: 15,
+    publicationPoints: 2
   },
   self_written_exam: {
     label: 'Self-Written Exam Set',
-    points: 25
+    points: 25,
+    publicationPoints: 2
   },
   solution_key: {
     label: 'Solution Key',
-    points: 10
+    points: 10,
+    publicationPoints: 2
   }
 };
 

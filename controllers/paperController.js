@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { del, put } = require('@vercel/blob');
 
-// Keep persisted standing synchronized when peer consensus changes qualification.
+// Keep persisted standing synchronized when peer consensus changes accreditation.
 const { recalculateUserStanding } = require('../utils/pointsEngine');
 const { createAnonymousAlias } = require('../utils/anonymous');
 const { sanitizePublicAuthor } = require('../utils/anonymizer');
@@ -112,7 +112,7 @@ function showCompose(req, res) {
   return res.render('compose');
 }
 
-// Save the validated manuscript and file references as one pending-panel deposit.
+// Publish the validated manuscript immediately and award its publication points.
 async function createPaper(req, res, next) {
   const bodyMarkdown = typeof req.body.body_markdown === 'string'
     ? req.body.body_markdown.trim()
@@ -127,6 +127,7 @@ async function createPaper(req, res, next) {
 
   const uploadedBlobUrls = [];
   const isAnonymous = req.body.is_anonymous === true;
+  let transaction;
   try {
     const document = await getUploadReference(
       req,
@@ -142,7 +143,8 @@ async function createPaper(req, res, next) {
       uploadedBlobUrls
     );
     const db = getDatabase(req);
-    const result = await db.execute({
+    transaction = await db.transaction('write');
+    const result = await transaction.execute({
       sql: `
         INSERT INTO papers
           (author_id, title, abstract, body_markdown, track, category, discipline,
@@ -168,8 +170,14 @@ async function createPaper(req, res, next) {
       ]
     });
 
+    await recalculateUserStanding(db, Number(req.session.user.id), transaction);
+    await transaction.commit();
+    transaction = null;
     return res.redirect(303, `/papers/${result.lastInsertRowid}`);
   } catch (error) {
+    if (transaction) {
+      await transaction.rollback();
+    }
     await discardUploadedBlobs(uploadedBlobUrls);
     return next(error);
   }
@@ -284,7 +292,7 @@ async function showPaper(req, res, next) {
   }
 }
 
-// Save one review and apply the peer-consensus revision rule in a write transaction.
+// Save one review and apply the peer-consensus revision recommendation transactionally.
 async function submitPeerReview(req, res, next) {
   const paperId = readPaperId(req, res);
   if (paperId === null) {

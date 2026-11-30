@@ -79,7 +79,7 @@
           <%# Quick links keep standalone discussion and manuscript submission distinct. %>
           <div class="home-quick-links">
             <a href="/forum">Browse the discipline forum</a>
-            <a href="/compose">Deposit a reviewer</a>
+            <a href="/compose">Publish a reviewer</a>
           </div>
         </div>
       </section>
@@ -105,7 +105,7 @@
           <div class="home-feed-grid">
             <% feed.forEach(function (item) { %>
               <% if (item.kind === 'paper') { %>
-                <%# Paper cards show archival metadata, thumbnail, earned/potential points, and status. %>
+                <%# Every paper is public immediately; the seal and point breakdown show accreditation. %>
                 <article class="empire-card home-feed-card home-paper-card">
                   <a class="home-feed-card__media" href="/papers/<%= item.id %>"
                      aria-label="Open reviewer: <%= item.title %>">
@@ -129,11 +129,11 @@
                     <div class="home-card-footer">
                       <span class="home-points-label"><%= item.pointLabel %></span>
                       <% if (item.review_status === 'qualified') { %>
-                        <span class="status-qualified">Qualified</span>
+                        <span class="status-accredited">Panel-accredited</span>
                       <% } else if (item.review_status === 'needs_revision') { %>
-                        <span class="status-revision">Revision requested</span>
+                        <span class="status-revision">Revision requested · still public</span>
                       <% } else { %>
-                        <span class="status-pending">Needs peer review</span>
+                        <span class="status-unaccredited">Public · not yet accredited</span>
                       <% } %>
                     </div>
                   </div>
@@ -165,7 +165,7 @@
       </section>
     </main>
 
-    <%# Shared footer communicates point weights and the panel qualification rule. %>
+    <%# Shared footer communicates publication points and optional accreditation. %>
     <%- include('partials/footer') %>
   </body>
 </html>

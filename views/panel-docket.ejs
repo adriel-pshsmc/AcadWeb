@@ -2,21 +2,22 @@
 <html lang="en">
   <head>
     <%# Reuse the shared responsive styles, theme setup, fonts, and math renderer. %>
-    <%- include('partials/head', { pageTitle: archiveName + ' | Panel Docket' }) %>
+    <%- include('partials/head', { pageTitle: archiveName + ' | Accreditation Desk' }) %>
   </head>
   <body>
     <%# Keep the signed-in navigation consistent with the rest of the archive. %>
     <%- include('partials/navbar') %>
 
-    <%# The docket header explains the committee-only qualification gate. %>
+    <%# The docket clarifies that committee accreditation does not gate publication. %>
     <main class="section">
       <div class="container">
         <header class="empire-header panel-docket-header">
           <p class="eyebrow"><%= institutionName %> · Committee Workspace</p>
-          <h1 class="title">Panel Review Docket</h1>
+          <h1 class="title">Panel Accreditation Desk</h1>
           <p>
-            Welcome, <strong><%= panelMember.displayName %></strong>. Qualifying a paper requires
-            a rubric average of at least 4.0/5 and net-positive community peer reviews.
+            Welcome, <strong><%= panelMember.displayName %></strong>. Deposits are already public;
+            an accreditation seal requires a rubric average of at least 4.0/5 and net-positive
+            community peer reviews.
           </p>
           <p class="label">Committee organizations · assigned tags are emphasized</p>
           <div class="panel-org-tags" aria-label="Supported panel organization tags">
@@ -26,7 +27,7 @@
               </span>
             <% }); %>
             <% if (panelMember.orgTags.length === 0) { %>
-              <span class="tag is-warning is-light">No evaluation organization tags assigned</span>
+              <span class="tag is-warning is-light">No accreditation organization tags assigned</span>
             <% } %>
           </div>
         </header>
@@ -34,16 +35,16 @@
         <%# Show a static confirmation after a successful transaction; no query text is echoed. %>
         <% if (evaluationSaved) { %>
           <div class="notification is-success is-light" role="status">
-            The panel evaluation was saved and the contributor's standing was recalculated.
+            The panel accreditation decision was saved and the contributor's standing was recalculated.
           </div>
         <% } %>
 
         <%# Each card combines archive metadata, masked author attribution, and review consensus. %>
-        <section class="panel-docket-list" aria-label="Papers awaiting panel review">
+        <section class="panel-docket-list" aria-label="Published papers awaiting optional accreditation">
           <% if (papers.length === 0) { %>
             <div class="empire-card panel-docket-empty">
               <h2 class="title is-4">The docket is clear</h2>
-              <p>No papers are currently awaiting panel review.</p>
+              <p>No published papers are currently awaiting optional accreditation.</p>
             </div>
           <% } %>
 
@@ -57,7 +58,11 @@
                   </h2>
                   <p class="panel-paper-author">Submitted by <%= paper.public_author_name %></p>
                 </div>
-                <span class="status-pending">Awaiting committee decision</span>
+                <% if (paper.review_status === 'needs_revision') { %>
+                  <span class="status-revision">Public · revision requested</span>
+                <% } else { %>
+                  <span class="status-unaccredited">Public · awaiting optional accreditation</span>
+                <% } %>
               </header>
 
               <div class="panel-paper-meta">
@@ -65,11 +70,11 @@
                   <%= paper.discipline %>
                 </span>
                 <span class="tag"><%= materialCategories[paper.category].label %></span>
-                <span class="tag"><%= paper.evaluation_count %> prior panel evaluation(s)</span>
+                <span class="tag"><%= paper.evaluation_count %> prior panel accreditation decision(s)</span>
               </div>
               <p class="panel-paper-abstract"><%= paper.abstract %></p>
 
-              <%# Counts are computed from persisted peer verdicts; zero reviews cannot qualify. %>
+              <%# Counts are computed from persisted peer verdicts; consensus remains required for a seal. %>
               <div class="panel-consensus <%= paper.positive_count > 0 && paper.positive_count > paper.revision_count && paper.revision_count < 2 ? 'panel-consensus--positive' : 'panel-consensus--waiting' %>"
                    role="status">
                 <strong>Peer-review consensus</strong>
@@ -77,10 +82,10 @@
                 <% if (paper.positive_count > 0 && paper.positive_count > paper.revision_count && paper.revision_count < 2) { %>
                   <span class="status-qualified">Net positive</span>
                 <% } else if (paper.positive_count === 0 && paper.revision_count === 0) { %>
-                  <span class="status-pending">No peer reviews yet — qualification is unavailable</span>
+                  <span class="status-pending">No peer reviews yet — accreditation is unavailable</span>
                 <% } else { %>
                   <span class="status-revision">
-                    <%= paper.revision_count >= 2 ? 'Two or more revision requests block qualification' : 'Positive consensus is not established' %>
+                    <%= paper.revision_count >= 2 ? 'Two or more revision requests block accreditation' : 'Positive consensus is not established' %>
                   </span>
                 <% } %>
               </div>
@@ -88,14 +93,14 @@
               <%# Committee members without assigned tags may inspect but cannot submit an evaluation. %>
               <% if (panelMember.orgTags.length > 0) { %>
                 <form class="panel-evaluation-form"
-                      action="/panel/papers/<%= paper.id %>/evaluation"
+                      action="/panel/papers/<%= paper.id %>/accreditation"
                       method="post">
                   <fieldset>
-                    <legend class="title is-4">Committee Rubric</legend>
+                    <legend class="title is-4">Accreditation Rubric</legend>
 
                     <%# Bind the organization field to tags assigned to the authenticated panel profile. %>
                     <div class="field">
-                      <label class="label" for="org-<%= paper.id %>">Evaluating organization</label>
+                      <label class="label" for="org-<%= paper.id %>">Accrediting organization</label>
                       <div class="control">
                         <div class="select is-fullwidth">
                           <select id="org-<%= paper.id %>" name="org_affiliation" required>
@@ -141,37 +146,37 @@
                       </div>
                     </div>
 
-                    <%# A revision request is the safe default; server-side gates remain authoritative. %>
+                    <%# Recommendation is the safe default; server-side accreditation gates remain authoritative. %>
                     <div class="field">
-                      <label class="label" for="decision-<%= paper.id %>">Committee decision</label>
+                      <label class="label" for="decision-<%= paper.id %>">Accreditation decision</label>
                       <div class="control">
                         <div class="select is-fullwidth">
                           <select id="decision-<%= paper.id %>" name="decision" required>
                             <option value="needs_revision"
                               <%= !paper.my_decision || paper.my_decision === 'needs_revision' ? 'selected' : '' %>>
-                              Request revision
+                              Recommend revision (paper stays public)
                             </option>
                             <option value="qualified"
                               <%= paper.my_decision === 'qualified' ? 'selected' : '' %>>
-                              Qualify
+                              Award accreditation seal
                             </option>
                           </select>
                         </div>
                       </div>
-                      <p class="help">Qualifying requires an average score of at least 4.0, net-positive reviews, and fewer than two revision requests.</p>
+                      <p class="help">Awarding a seal requires an average score of at least 4.0, net-positive reviews, and fewer than two revision requests. This decision never removes the paper from the archive.</p>
                     </div>
 
                     <%# Remarks become the paper's panel note and explain any requested changes. %>
                     <div class="field">
-                      <label class="label" for="remarks-<%= paper.id %>">Committee remarks</label>
+                      <label class="label" for="remarks-<%= paper.id %>">Accreditation remarks</label>
                       <div class="control">
                         <textarea class="textarea" id="remarks-<%= paper.id %>" name="remarks"
                                   maxlength="5000" rows="4"><%= paper.my_remarks || '' %></textarea>
                       </div>
-                      <p class="help">Remarks are required when requesting a revision.</p>
+                      <p class="help">Remarks are required when recommending a revision.</p>
                     </div>
 
-                    <button class="button is-primary" type="submit">Save panel evaluation</button>
+                    <button class="button is-primary" type="submit">Save accreditation decision</button>
                   </fieldset>
                 </form>
               <% } %>

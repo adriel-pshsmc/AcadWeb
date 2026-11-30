@@ -160,14 +160,14 @@ function validatePaperRevision(req, res, next) {
   return finishValidation(req, res, next, errors);
 }
 
-// Validate panel organization, rubric values, and decision; qualification consensus is
-// enforced by the panel controller, not inferred from untrusted form fields here.
+// Validate panel organization, rubric values, and decision; accreditation consensus
+// is enforced by the panel controller, not inferred from untrusted form fields here.
 function validatePanelEvaluation(req, res, next) {
   const errors = [];
   const body = req.body;
 
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    errors.push('A panel-evaluation form is required.');
+    errors.push('A panel-accreditation form is required.');
     return finishValidation(req, res, next, errors);
   }
 
@@ -190,7 +190,7 @@ function validatePanelEvaluation(req, res, next) {
   }
 
   if (body.decision === 'qualified') {
-    // The panel controller still checks community consensus before approval.
+    // The panel controller still checks community consensus before accreditation.
     if (body.remarks !== undefined && typeof body.remarks !== 'string') {
       errors.push('Panel remarks must be text.');
     }
@@ -199,7 +199,7 @@ function validatePanelEvaluation(req, res, next) {
       errors.push('Panel remarks are required when requesting a revision.');
     }
   } else {
-    errors.push('Decision must be qualified or needs_revision.');
+    errors.push('Decision must award accreditation or request revision.');
   }
 
   if (typeof body.remarks === 'string' && body.remarks.length > 5000) {

@@ -59,12 +59,14 @@
                   <option value="" selected disabled>Choose a category</option>
                   <% Object.entries(materialCategories).forEach(function (entry) { %>
                     <option value="<%= entry[0] %>">
-                      <%= entry[1].label %> — <%= entry[1].points %> potential maker points
+                      <%= entry[1].label %> — <%= entry[1].points %> total maker points
+                      (<%= entry[1].publicationPoints %> on publication,
+                      <%= entry[1].points - entry[1].publicationPoints %> on accreditation)
                     </option>
                   <% }); %>
                 </select>
               </div>
-              <p class="help">Points accrue only after panel qualification.</p>
+              <p class="help">Deposits publish immediately and earn 2 maker points; accreditation awards the remaining category points.</p>
             </div>
           </div>
         </section>
@@ -196,16 +198,16 @@
               Upload Anonymously
             </label>
             <p class="help">
-              Your public name will be hidden. Points and titles still accrue privately to your account
-              if the contribution qualifies through panel review.
+              Your public name will be hidden. Publication and accreditation points still accrue
+              privately to your account.
             </p>
           </div>
         </section>
 
-        <%# Submission is explicit; qualification and point awards remain server-governed. %>
+        <%# Deposits are public immediately; accreditation and its bonus remain server-governed. %>
         <div class="compose-submit-row" data-print-hide>
-          <p class="help">Submission does not guarantee qualification or points.</p>
-          <button class="button is-primary" type="submit">Submit for review</button>
+          <p class="help">Your deposit is published immediately. A panel seal is optional; accreditation awards additional maker points.</p>
+          <button class="button is-primary" type="submit">Publish reviewer</button>
         </div>
       </form>
     </div>

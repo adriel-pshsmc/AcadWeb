@@ -81,18 +81,25 @@
               <% } %>
             </section>
 
-            <%# Qualified academic publications are always non-anonymous and public. %>
+            <%# All non-anonymous deposits are public; their seal state is shown per record. %>
             <section class="empire-card mb-5" aria-labelledby="academic-publications-title">
               <h2 class="empire-card__heading" id="academic-publications-title">
-                Qualified Academic Reviewers
+                Academic Reviewer Publications
               </h2>
-              <% if (qualifiedAcademicPapers.length === 0) { %>
-                <p>No qualified academic reviewers are listed.</p>
+              <% if (academicPapers.length === 0) { %>
+                <p>No public academic deposits yet.</p>
               <% } else { %>
                 <ul class="scholar-publication-list">
-                  <% qualifiedAcademicPapers.forEach(function (paper) { %>
+                  <% academicPapers.forEach(function (paper) { %>
                     <li>
                       <a href="/papers/<%= paper.id %>"><%= paper.title %></a>
+                      <% if (paper.review_status === 'qualified') { %>
+                        <span class="status-accredited">Panel-accredited</span>
+                      <% } else if (paper.review_status === 'needs_revision') { %>
+                        <span class="status-revision">Revision requested · still public</span>
+                      <% } else { %>
+                        <span class="status-unaccredited">Public · not yet accredited</span>
+                      <% } %>
                       <p><%= paper.discipline %> · <%= paper.categoryLabel %> · <%= paper.created_at %></p>
                       <p><%= paper.abstract %></p>
                     </li>
@@ -101,18 +108,25 @@
               <% } %>
             </section>
 
-            <%# Qualified Olympiad publications are kept distinct from academic work. %>
+            <%# Olympiad publications remain distinct and follow the same public-status rules. %>
             <section class="empire-card" aria-labelledby="olympiad-publications-title">
               <h2 class="empire-card__heading" id="olympiad-publications-title">
-                Qualified Olympiad Reviewers
+                Olympiad Reviewer Publications
               </h2>
-              <% if (qualifiedOlympiadPapers.length === 0) { %>
-                <p>No qualified Olympiad reviewers are listed.</p>
+              <% if (olympiadPapers.length === 0) { %>
+                <p>No public Olympiad deposits yet.</p>
               <% } else { %>
                 <ul class="scholar-publication-list">
-                  <% qualifiedOlympiadPapers.forEach(function (paper) { %>
+                  <% olympiadPapers.forEach(function (paper) { %>
                     <li>
                       <a href="/papers/<%= paper.id %>"><%= paper.title %></a>
+                      <% if (paper.review_status === 'qualified') { %>
+                        <span class="status-accredited">Panel-accredited</span>
+                      <% } else if (paper.review_status === 'needs_revision') { %>
+                        <span class="status-revision">Revision requested · still public</span>
+                      <% } else { %>
+                        <span class="status-unaccredited">Public · not yet accredited</span>
+                      <% } %>
                       <p><%= paper.discipline %> · <%= paper.categoryLabel %> · <%= paper.created_at %></p>
                       <p><%= paper.abstract %></p>
                     </li>
@@ -121,29 +135,6 @@
               <% } %>
             </section>
 
-            <%# Non-anonymous revision-requested work is private to the account owner. %>
-            <% if (isOwner) { %>
-              <section class="empire-card mt-5" aria-labelledby="private-drafts-title">
-                <h2 class="empire-card__heading" id="private-drafts-title">
-                  Private Revision Drafts
-                </h2>
-                <p class="help">Visible only to you; anonymous uploads are not listed here.</p>
-                <% if (privateRevisionDrafts.length === 0) { %>
-                  <p>You have no non-anonymous drafts awaiting revision.</p>
-                <% } else { %>
-                  <ul class="scholar-publication-list">
-                    <% privateRevisionDrafts.forEach(function (paper) { %>
-                      <li>
-                        <a href="/papers/<%= paper.id %>"><%= paper.title %></a>
-                        <span class="status-revision">Revision requested</span>
-                        <p><%= paper.track === 'academic' ? 'Academic' : 'Olympiad' %> ·
-                           <%= paper.discipline %> · <%= paper.created_at %></p>
-                      </li>
-                    <% }); %>
-                  </ul>
-                <% } %>
-              </section>
-            <% } %>
           </div>
 
           <%# The right column emphasizes maker progress over the proofreader ladder. %>
@@ -171,7 +162,7 @@
               <progress class="progress is-warning" value="<%= makerLadder.progressPercent %>" max="100">
                 <%= makerLadder.progressPercent %>%
               </progress>
-              <p class="help">Only qualified deposits award maker points: 15 / 25 / 10 by material category.</p>
+              <p class="help">Every deposit earns 2 maker points; panel accreditation awards the remaining category points (13 / 23 / 8).</p>
               <ul class="scholar-title-ladder">
                 <% makerLadder.tiers.forEach(function (tier) { %>
                   <li>

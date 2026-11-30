@@ -4,6 +4,45 @@
 const { MATERIAL_CATEGORIES } = require('../config/taxonomy');
 const PROOFREADER_POINTS_PER_REVIEW = 2;
 
+function calculateMakerPoints(contributions) {
+  if (!Array.isArray(contributions)) {
+    throw new TypeError('Paper contribution rows must be an array.');
+  }
+
+  let makerPoints = 0;
+  for (const contribution of contributions) {
+    const category = String(contribution.category);
+    if (!Object.prototype.hasOwnProperty.call(MATERIAL_CATEGORIES, category)) {
+      throw new Error(`Unknown published paper category: ${category}`);
+    }
+
+    const weights = MATERIAL_CATEGORIES[category];
+    const publicationPoints = Number(weights.publicationPoints);
+    const totalPoints = Number(weights.points);
+    const publicationCount = Number(contribution.contribution_count);
+    const accreditedCount = Number(contribution.accredited_count);
+    if (!Number.isSafeInteger(publicationPoints) ||
+        !Number.isSafeInteger(totalPoints) ||
+        publicationPoints < 0 ||
+        publicationPoints > totalPoints) {
+      throw new Error(`Invalid maker point weights for paper category: ${category}`);
+    } else if (!Number.isSafeInteger(publicationCount) ||
+        !Number.isSafeInteger(accreditedCount) ||
+        publicationCount < 0 ||
+        accreditedCount < 0 ||
+        accreditedCount > publicationCount) {
+      throw new Error(`Invalid publication counts for paper category: ${category}`);
+    }
+
+    makerPoints += publicationPoints * publicationCount +
+      (totalPoints - publicationPoints) * accreditedCount;
+    if (!Number.isSafeInteger(makerPoints)) {
+      throw new RangeError('Maker point total exceeds the supported integer range.');
+    }
+  }
+  return makerPoints;
+}
+
 // Recompute both ladders from source records so repeated calls cannot double-award points.
 async function recalculateUserStanding(db, userId, activeTransaction) {
   if (!db || typeof db.execute !== 'function') {
@@ -23,22 +62,17 @@ async function recalculateUserStanding(db, userId, activeTransaction) {
 
     const papersResult = await transaction.execute({
       sql: `
-        SELECT category, COUNT(*) AS contribution_count
+        SELECT category,
+               COUNT(*) AS contribution_count,
+               SUM(CASE WHEN review_status = 'qualified' THEN 1 ELSE 0 END)
+                 AS accredited_count
         FROM papers
-        WHERE author_id = ? AND review_status = 'qualified'
+        WHERE author_id = ?
         GROUP BY category
       `,
       args: [userId]
     });
-    let makerPoints = 0;
-    for (const contribution of papersResult.rows) {
-      const category = String(contribution.category);
-      if (!Object.prototype.hasOwnProperty.call(MATERIAL_CATEGORIES, category)) {
-        throw new Error(`Unknown qualified paper category: ${category}`);
-      }
-      makerPoints += MATERIAL_CATEGORIES[category].points *
-        Number(contribution.contribution_count);
-    }
+    const makerPoints = calculateMakerPoints(papersResult.rows);
 
     const reviewsResult = await transaction.execute({
       sql: `
@@ -117,7 +151,8 @@ async function recalculateUserStanding(db, userId, activeTransaction) {
   }
 }
 
-// Export async, idempotent recalculation for qualification and review workflows.
+// Export async, idempotent recalculation for publication and accreditation workflows.
 module.exports = {
+  calculateMakerPoints,
   recalculateUserStanding
 };

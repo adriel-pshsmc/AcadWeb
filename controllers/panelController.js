@@ -1,6 +1,6 @@
 'use strict';
 
-// Import the async standing engine so qualification and point totals commit together.
+// Import the async standing engine so accreditation and point totals commit together.
 const { recalculateUserStanding } = require('../utils/pointsEngine');
 
 // Only affiliations approved for the committee desk may be used on evaluations.
@@ -76,7 +76,7 @@ function getControllerPanelMember(req, res) {
   return member;
 }
 
-// Load pending papers with privacy-masked authors and live community consensus.
+// Load published, unaccredited papers with privacy-masked authors and live consensus.
 async function showDocket(req, res, next) {
   const member = getControllerPanelMember(req, res);
   if (!member) {
@@ -88,7 +88,7 @@ async function showDocket(req, res, next) {
     const result = await db.execute({
       sql: `
         SELECT p.id, p.title, p.abstract, p.track, p.category, p.discipline,
-               p.created_at,
+               p.created_at, p.review_status,
                CASE WHEN p.is_anonymous = 1
                  THEN COALESCE(p.anon_alias, 'Anonymous Scholar')
                  ELSE author.display_name
@@ -118,7 +118,7 @@ async function showDocket(req, res, next) {
         ) evaluation_counts ON evaluation_counts.paper_id = p.id
         LEFT JOIN panel_evaluations mine
           ON mine.paper_id = p.id AND mine.panelist_id = ?
-        WHERE p.review_status = 'pending_panel'
+        WHERE p.review_status != 'qualified'
         ORDER BY p.created_at ASC, p.id ASC
       `,
       args: [member.id]
@@ -134,8 +134,8 @@ async function showDocket(req, res, next) {
   }
 }
 
-// Save the committee's rubric and apply qualification only when both governance gates pass.
-async function submitEvaluation(req, res, next) {
+// Award an optional accreditation seal only when both quality checks pass.
+async function submitAccreditation(req, res, next) {
   const member = getControllerPanelMember(req, res);
   if (!member) {
     return;
@@ -160,7 +160,7 @@ async function submitEvaluation(req, res, next) {
   const scoreRigor = Number(body.score_rigor);
   const scoreClarity = Number(body.score_clarity);
   const scoreOriginality = Number(body.score_originality);
-  // Average validated rubric scores against the minimum threshold before qualification.
+  // Average validated rubric scores against the minimum threshold before accreditation.
   const scoreAverage = (scoreRigor + scoreClarity + scoreOriginality) / 3;
   const orgAffiliation = body.org_affiliation.trim();
   const remarks = typeof body.remarks === 'string' ? body.remarks.trim() : '';
@@ -208,9 +208,9 @@ async function submitEvaluation(req, res, next) {
     if (!paper) {
       await transaction.rollback();
       return res.status(404).type('text').send('Paper not found.');
-    } else if (paper.review_status !== 'pending_panel') {
+    } else if (!['pending_panel', 'needs_revision'].includes(paper.review_status)) {
       await transaction.rollback();
-      return res.status(409).type('text').send('This paper is no longer awaiting panel review.');
+      return res.status(409).type('text').send('This paper is no longer available for optional accreditation.');
     }
 
     const hasPositiveConsensus = Number(paper.positive_count) > 0 &&
@@ -218,24 +218,24 @@ async function submitEvaluation(req, res, next) {
       Number(paper.revision_count) < 2;
     if (body.decision === 'qualified' && scoreAverage < 4) {
       await transaction.rollback();
-      return res.status(422).type('text').send('A qualified decision requires an average rubric score of at least 4.0/5.');
+      return res.status(422).type('text').send('Accreditation requires an average rubric score of at least 4.0/5.');
     } else if (body.decision === 'qualified' && !hasPositiveConsensus) {
       await transaction.rollback();
-      return res.status(409).type('text').send('A qualified decision requires at least one positive peer review, more positive than revision-requesting reviews, and fewer than two revision requests.');
+      return res.status(409).type('text').send('Accreditation requires at least one positive peer review, more positive than revision-requesting reviews, and fewer than two revision requests.');
     }
 
-    const reviewStatus = body.decision === 'qualified' ? 'qualified' : 'needs_revision';
+    const accreditationStatus = body.decision === 'qualified' ? 'qualified' : 'needs_revision';
     const update = await transaction.execute({
       sql: `
         UPDATE papers
         SET review_status = ?,
             panel_notes = ?
-        WHERE id = ? AND review_status = 'pending_panel'
+        WHERE id = ? AND review_status IN ('pending_panel', 'needs_revision')
       `,
-      args: [reviewStatus, remarks, paperId]
+      args: [accreditationStatus, remarks, paperId]
     });
     if (Number(update.rowsAffected) !== 1) {
-      throw new Error(`Paper ${paperId} left the pending-panel state during evaluation.`);
+      throw new Error(`Paper ${paperId} left the unaccredited state during evaluation.`);
     }
 
     await transaction.execute({
@@ -280,6 +280,7 @@ async function submitEvaluation(req, res, next) {
 module.exports = {
   requirePanelMember,
   showDocket,
-  submitEvaluation,
+  submitAccreditation,
+  submitEvaluation: submitAccreditation,
   PANEL_ORG_TAGS
 };

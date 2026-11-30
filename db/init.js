@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createClient } = require('@libsql/client');
 const databaseClient = require('./client');
+const { calculateMakerPoints } = require('../utils/pointsEngine');
 
 // Import canonical track and category values so seed records stay in sync with
 // the selectors and validation rules used by the rest of the application.
@@ -41,7 +42,7 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
 
-  // Papers retain track, category, status, files, anonymity, and revision history.
+  // Papers publish immediately; review_status records optional accreditation state.
   `CREATE TABLE IF NOT EXISTS papers (
     id INTEGER PRIMARY KEY,
     author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -86,7 +87,7 @@ const SCHEMA_STATEMENTS = [
   )`,
 
   // Panel evaluations preserve the committee member, organization, rubric,
-  // decision, and remarks that support a paper's qualification status.
+  // decision, and remarks that support a paper's accreditation status.
   `CREATE TABLE IF NOT EXISTS panel_evaluations (
     id INTEGER PRIMARY KEY,
     paper_id INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
@@ -188,9 +189,11 @@ function createSeedStatements(db) {
     },
     insertTitle(title) {
       return execute(`
-      INSERT OR IGNORE INTO titles_catalog
+      INSERT INTO titles_catalog
         (track_type, min_points, title_name, perks_description, badge_motif)
       VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (track_type, min_points) DO UPDATE SET
+        perks_description = excluded.perks_description
     `, title);
     },
     insertBadge(badge) {
@@ -389,8 +392,8 @@ const SAMPLE_USERS = [
 // Thresholds and modest proofreader perks preserve the distinct progression
 // rates defined by the project baseline.
 const SAMPLE_TITLES = [
-  ['maker', 10, 'Novice Scribe', 'Recognition for a first qualified deposit.', 'quill'],
-  ['maker', 40, 'Archival Fellow', 'Priority showcase for qualified work.', 'laurel'],
+  ['maker', 10, 'Novice Scribe', 'Recognition for a first public deposit.', 'quill'],
+  ['maker', 40, 'Archival Fellow', 'Priority showcase for accredited work.', 'laurel'],
   ['maker', 100, 'Laureate Compiler', 'Featured collection and maker distinction.', 'crown'],
   ['maker', 200, 'Grandmaster Polymath', 'Highest maker distinction and archive honors.', 'column'],
   ['proofreader', 20, 'Junior Errata Reader', 'A modest recognition for verified helpful reviews.', 'check'],
@@ -400,13 +403,13 @@ const SAMPLE_TITLES = [
 
 // Badge rows are catalog samples only; awarding remains an application action.
 const SAMPLE_BADGES = [
-  ['first-deposit', 'First Deposit', 'A first qualified reviewer deposit.', 'quill'],
+  ['first-deposit', 'First Deposit', 'A first public reviewer deposit.', 'quill'],
   ['helpful-proofreader', 'Helpful Proofreader', 'A verified helpful peer review.', 'check'],
   ['panel-member', 'Panel Member', 'A committee member profile marker.', 'laurel']
 ];
 
-// These seed papers cover both tracks and all review lifecycle states. Taxonomy
-// assertions below catch drift between the sample records and canonical config.
+// These seed papers cover both tracks and all accreditation states. Every record
+// is public; status only controls its seal and point bonus, not its visibility.
 const SAMPLE_PAPERS = [
   {
     key: 'academic-qualified',
@@ -418,7 +421,7 @@ const SAMPLE_PAPERS = [
     category: 'self_written_material',
     discipline: 'Mathematics',
     status: 'qualified',
-    panelNotes: 'Qualified after rubric and positive community consensus.',
+    panelNotes: 'Accredited after rubric and positive community consensus.',
     isAnonymous: 0,
     anonAlias: null
   },
@@ -426,7 +429,7 @@ const SAMPLE_PAPERS = [
     key: 'academic-pending',
     author: 'rafa_sample',
     title: 'Integrated Science Practice Set',
-    abstract: 'A sample cross-topic practice set awaiting committee review.',
+    abstract: 'A sample public cross-topic practice set awaiting optional accreditation.',
     body: '# Integrated science\n\nSample practice questions.',
     track: 'academic',
     category: 'self_written_exam',
@@ -440,7 +443,7 @@ const SAMPLE_PAPERS = [
     key: 'academic-revision',
     author: 'leo_sample',
     title: 'Statistics Problem Solutions',
-    abstract: 'A sample solution key with revision feedback.',
+    abstract: 'A sample public solution key with revision feedback.',
     body: '# Statistics\n\nSample solutions pending revision.',
     track: 'academic',
     category: 'solution_key',
@@ -460,7 +463,7 @@ const SAMPLE_PAPERS = [
     category: 'self_written_material',
     discipline: 'IMO',
     status: 'qualified',
-    panelNotes: 'Qualified after rubric and positive community consensus.',
+    panelNotes: 'Accredited after rubric and positive community consensus.',
     isAnonymous: 0,
     anonAlias: null
   },
@@ -468,7 +471,7 @@ const SAMPLE_PAPERS = [
     key: 'olympiad-pending',
     author: 'maya_sample',
     title: 'TrOPhy Mechanics Review',
-    abstract: 'A sample mechanics reviewer awaiting committee review.',
+    abstract: 'A sample public mechanics reviewer awaiting optional accreditation.',
     body: '# Mechanics\n\nSample physics reviewer.',
     track: 'olympiad',
     category: 'self_written_exam',
@@ -494,26 +497,26 @@ const SAMPLE_PAPERS = [
   }
 ];
 
-// Peer-review seeds make qualified, pending, and revision-requested states
-// inspectable; the seed values obey the no-self-review rule.
+// Peer-review seeds make accredited, unaccredited, and revision states
+// inspectable; every seeded paper remains public.
 const SAMPLE_PEER_REVIEWS = [
   ['academic-qualified', 'rafa_sample', 'positive', 5, 4, 'Clear solutions and useful explanations.', 1, 0, null],
   ['academic-qualified', 'nina_sample', 'positive', 4, 5, 'Well organized and easy to follow.', 1, 1, 'Anonymous Scholar #0137'],
-  ['academic-pending', 'nina_sample', 'positive', 4, 4, 'Useful questions; awaiting panel review.', 0, 0, null],
+  ['academic-pending', 'nina_sample', 'positive', 4, 4, 'Useful questions; optional accreditation is available.', 0, 0, null],
   ['academic-revision', 'maya_sample', 'needs_revision', 2, 3, 'Please justify the final probability step.', 0, 0, null],
   ['academic-revision', 'rafa_sample', 'needs_revision', 2, 2, 'Several intermediate calculations need explanation.', 0, 1, 'Anonymous Scholar #0611'],
   ['olympiad-qualified', 'maya_sample', 'positive', 5, 5, 'Rigorous and clearly presented preparation notes.', 1, 0, null],
   ['olympiad-qualified', 'nina_sample', 'positive', 4, 4, 'Strong examples and complete reasoning.', 1, 0, null],
-  ['olympiad-pending', 'rafa_sample', 'positive', 4, 4, 'Helpful mechanics review; panel review remains pending.', 0, 0, null],
+  ['olympiad-pending', 'rafa_sample', 'positive', 4, 4, 'Helpful mechanics review; optional accreditation is available.', 0, 0, null],
   ['olympiad-revision', 'maya_sample', 'needs_revision', 2, 3, 'Include balanced equations with the calculations.', 0, 0, null],
   ['olympiad-revision', 'rafa_sample', 'needs_revision', 3, 2, 'Explain the stoichiometric ratios in the answer key.', 0, 0, null]
 ];
 
-// Seed peer-review comments, rubric scores, and panel decisions for qualified
+// Seed peer-review comments, rubric scores, and accreditation decisions for
 // examples; both panel decisions meet the four-point rubric threshold.
 const SAMPLE_PANEL_EVALUATIONS = [
-  ['academic-qualified', 'MTP', 5, 4, 5, 'qualified', 'Rubric average exceeds 4.0; community reviews are net positive.'],
-  ['olympiad-qualified', 'MTP', 4, 5, 5, 'qualified', 'Rubric average exceeds 4.0; community reviews are net positive.']
+  ['academic-qualified', 'MTP', 5, 4, 5, 'qualified', 'Accreditation rubric exceeds 4.0; community reviews are net positive.'],
+  ['olympiad-qualified', 'MTP', 4, 5, 5, 'qualified', 'Accreditation rubric exceeds 4.0; community reviews are net positive.']
 ];
 
 // Standalone forum examples cover distinct disciplines and both solved states.
@@ -754,37 +757,27 @@ async function seedDatabase(db) {
   }
 }
 
-// Recalculate seed users' separate maker/proofreader totals from qualified source rows.
-async function recalculateSeedStandings(db) {
-  for (const user of SAMPLE_USERS) {
-    const userResult = await db.execute({
-      sql: 'SELECT id FROM users WHERE username = ?',
-      args: [user.username]
-    });
-    const userRow = userResult.rows[0];
-    if (!userRow) {
-      throw new Error(`Seed user was not found after initialization: ${user.username}`);
-    }
+// Recalculate all maker standings so existing accounts receive publication points.
+async function recalculateAllUserStandings(db) {
+  const usersResult = await db.execute({
+    sql: 'SELECT id FROM users',
+    args: []
+  });
+  for (const userRow of usersResult.rows) {
     const userId = Number(userRow.id);
-
     const papersResult = await db.execute({
       sql: `
-        SELECT category, COUNT(*) AS contribution_count
+        SELECT category,
+               COUNT(*) AS contribution_count,
+               SUM(CASE WHEN review_status = 'qualified' THEN 1 ELSE 0 END)
+                 AS accredited_count
         FROM papers
-        WHERE author_id = ? AND review_status = 'qualified'
+        WHERE author_id = ?
         GROUP BY category
       `,
       args: [userId]
     });
-    let makerPoints = 0;
-    for (const contribution of papersResult.rows) {
-      const category = String(contribution.category);
-      if (!Object.prototype.hasOwnProperty.call(MATERIAL_CATEGORIES, category)) {
-        throw new Error(`Unknown qualified paper category: ${category}`);
-      }
-      makerPoints += MATERIAL_CATEGORIES[category].points *
-        Number(contribution.contribution_count);
-    }
+    const makerPoints = calculateMakerPoints(papersResult.rows);
 
     const reviewsResult = await db.execute({
       sql: `
@@ -886,7 +879,7 @@ async function initializeDatabase(databasePath) {
         await transaction.execute({ sql: schemaSql, args: [] });
       }
       await seedDatabase(transaction);
-      await recalculateSeedStandings(transaction);
+      await recalculateAllUserStandings(transaction);
 
       const violations = await transaction.execute({
         sql: 'PRAGMA foreign_key_check',

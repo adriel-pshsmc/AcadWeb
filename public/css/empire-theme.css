@@ -302,8 +302,10 @@ pre,
   color: var(--crimson);
 }
 
+.status-accredited,
 .status-qualified,
 .status-pending,
+.status-unaccredited,
 .status-revision {
   display: block;
   padding: 0.65rem 0.9rem;
@@ -311,12 +313,14 @@ pre,
   font-weight: 700;
 }
 
+.status-accredited,
 .status-qualified {
   background: var(--success-soft);
   color: var(--success);
 }
 
-.status-pending {
+.status-pending,
+.status-unaccredited {
   background: var(--pending-soft);
   color: var(--pending);
 }
@@ -361,7 +365,7 @@ pre,
   font-size: 0.95rem;
 }
 
-/* Scholar CV lists keep public qualifications distinct from private revision drafts. */
+/* Scholar CV lists show all non-anonymous publications with their accreditation state. */
 .scholar-profile-bio p {
   white-space: pre-wrap;
 }

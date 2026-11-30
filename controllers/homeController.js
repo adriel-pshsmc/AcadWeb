@@ -11,7 +11,7 @@ const HOME_FILTERS = Object.freeze([
   { value: 'all', label: 'All' },
   { value: 'academic', label: 'Academic Track (G7–10)' },
   { value: 'olympiad', label: 'Olympiad Track' },
-  { value: 'needs-review', label: 'Needs Peer Review' }
+  { value: 'unaccredited', label: 'Unaccredited' }
 ]);
 const academicDisciplinePlaceholders = ACADEMIC_SUBJECTS.map(() => '?').join(', ');
 
@@ -23,7 +23,8 @@ function escapeLikeTerm(term) {
 // Validate the homepage's filter, search text, and optional taxonomy discipline.
 function readHomeFilters(req, res) {
   const query = req.query || {};
-  const rawFilter = query.filter === undefined ? 'all' : query.filter;
+  const requestedFilter = query.filter === undefined ? 'all' : query.filter;
+  const rawFilter = requestedFilter === 'needs-review' ? 'unaccredited' : requestedFilter;
   const rawTerm = query.q === undefined ? '' : query.q;
   const rawDiscipline = query.discipline === undefined ? '' : query.discipline;
 
@@ -54,7 +55,7 @@ function readHomeFilters(req, res) {
     term,
     discipline: discipline || null,
     track: rawFilter === 'academic' || rawFilter === 'olympiad' ? rawFilter : null,
-    needsReview: rawFilter === 'needs-review' ? 1 : 0
+    unaccreditedOnly: rawFilter === 'unaccredited' ? 1 : 0
   };
 }
 
@@ -83,7 +84,7 @@ async function showHome(req, res, next) {
     JOIN users author ON author.id = paper.author_id
     WHERE (? IS NULL OR paper.track = ?)
       AND (? IS NULL OR paper.discipline = ?)
-      AND (? = 0 OR paper.review_status = 'pending_panel')
+      AND (? = 0 OR paper.review_status != 'qualified')
       AND (
         ? = ''
         OR paper.title LIKE ? ESCAPE '\\'
@@ -96,7 +97,7 @@ async function showHome(req, res, next) {
   const paperArgs = [
     filters.track, filters.track,
     filters.discipline, filters.discipline,
-    filters.needsReview,
+    filters.unaccreditedOnly,
     filters.term, pattern, pattern, pattern
   ];
   const threadSql = `
@@ -138,19 +139,22 @@ async function showHome(req, res, next) {
 
   try {
     const paperResult = await db.execute({ sql: paperSql, args: paperArgs });
-    const threadResult = filters.filter === 'needs-review'
+    const threadResult = filters.filter === 'unaccredited'
       ? { rows: [] }
       : await db.execute({ sql: threadSql, args: threadArgs });
     const paperCards = paperResult.rows.map((paper) => {
-      const makerPoints = MATERIAL_CATEGORIES[paper.category].points;
+      const category = MATERIAL_CATEGORIES[paper.category];
+      const accreditationPoints = category.points - category.publicationPoints;
       return {
         ...sanitizePublicAuthor(paper),
         kind: 'paper',
-        categoryLabel: MATERIAL_CATEGORIES[paper.category].label,
-        makerPoints,
+        categoryLabel: category.label,
+        makerPoints: category.points,
+        publicationPoints: category.publicationPoints,
+        accreditationPoints,
         pointLabel: paper.review_status === 'qualified'
-          ? `${makerPoints} maker points awarded`
-          : `${makerPoints} potential maker points after qualification`
+          ? `${category.points} total maker points earned (${category.publicationPoints} on publication, ${accreditationPoints} on accreditation)`
+          : `${category.publicationPoints} maker points on publication; ${accreditationPoints} more on accreditation`
       };
     });
     const threadCards = threadResult.rows

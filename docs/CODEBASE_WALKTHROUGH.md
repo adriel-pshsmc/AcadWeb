@@ -13,7 +13,7 @@ Line ranges refer to the current file contents and should be updated whenever a 
 |---|---|
 | 1–17 | `ACADEMIC_SUBJECTS` — exported array of 14 consolidated PSHS Grades 7–10 subjects |
 | 19–36 | `INTERNATIONAL_OLYMPIADS` — exported array of 14 `{ code, name, localOrg }` records |
-| 38–52 | `MATERIAL_CATEGORIES` — exported category map with labels and maker-point weights |
+| 38–55 | `MATERIAL_CATEGORIES` — exported category map with total weights and publication-point split |
 | 54–59 | `module.exports` — CommonJS export of the three constants |
 
 This file defines constants only; it has no functions, request inputs, database access, or DOM bindings.
@@ -22,17 +22,17 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - `ACADEMIC_SUBJECTS` supplies canonical academic discipline choices to downstream forms and filters.
 - `INTERNATIONAL_OLYMPIADS` supplies canonical Olympiad codes, display names, and known local training-group mappings. `localOrg: null` means the project baseline did not specify a mapping; consumers should not treat it as an invented affiliation.
-- `MATERIAL_CATEGORIES` maps stable category keys to human-readable labels and potential maker points. The point values are not awarded here; the panel qualification and points engine govern when they are applied.
+- `MATERIAL_CATEGORIES` maps stable category keys to labels, total maker-point weights, and the two points awarded on publication; the points engine awards the remaining balance on accreditation.
 - `module.exports` makes these values available to Node.js/Express modules such as validators, controllers, and EJS route data.
 
 #### Governance/Guardrail Verification
 
 - The academic and Olympiad lists each contain 14 entries; no Philosophy Olympiad is included.
-- Category keys are `self_written_material`, `self_written_exam`, and `solution_key`, weighted 15, 25, and 10 points respectively.
+- Category keys remain `self_written_material`, `self_written_exam`, and `solution_key`, with total weights 15, 25, and 10; each grants 2 points on publication and the remainder on accreditation.
 - No SQL is executed in this file. Database consumers must use prepared statements.
 - No input validation is performed here. Request validation remains the responsibility of manual `if/else` checks in `middleware/validate.js`.
 - The taxonomy contains no user identity data and performs no anonymity masking. Public attribution masking remains the responsibility of the relevant output/controller layer.
-- Point values are metadata only; qualification is required before maker points are granted.
+- Publication points are part of the canonical category metadata; accreditation is required only for the larger bonus.
 
 ## Prompt 1.2 — Database Schema and Seed Data
 
@@ -50,7 +50,7 @@ This file defines constants only; it has no functions, request inputs, database 
 | 601–609 | `requirePaperId(paperIds, paperKey)` — resolves a seeded paper from its stable key or throws |
 | 611–630 | `validateSeedTaxonomy()` — checks sample disciplines and categories against `config/taxonomy.js` |
 | 632–757 | `seedDatabase(db)` — asynchronously inserts demo records in foreign-key dependency order |
-| 759–840 | `recalculateSeedStandings(db)` — derives maker/proofreader totals and titles from qualified source rows |
+| 759–840 | `recalculateAllUserStandings(db)` — derives maker/proofreader totals and titles from publication and accreditation states |
 | 842–851 | `createLocalClient(databasePath)` — creates an isolated libSQL client for a file or in-memory database |
 | 853–864 | `getDefaultDatabaseTarget()` — reports Turso when real credentials are configured, otherwise the local archive path |
 | 866–909 | `initializeDatabase(databasePath)` — enables and verifies foreign keys, then creates, seeds, recalculates, and checks within a write transaction |
@@ -60,12 +60,12 @@ This file defines constants only; it has no functions, request inputs, database 
 #### Purpose & Data Flow
 
 - Running `npm run init-db` loads `.env` and initializes Turso when both non-placeholder cloud credentials are configured; otherwise it initializes the local `db/archive.db`. Importing the module does not initialize a database as a side effect. Tests and setup scripts may pass a separate file path or `:memory:` to `initializeDatabase`.
-- `initializeDatabase` enables and verifies SQLite foreign-key enforcement before opening a write transaction. It creates all tables, inserts sample rows, recalculates seed-user standings, checks foreign-key integrity, and commits atomically; failures roll the transaction back and are reported by the CLI with a non-zero exit status.
+- `initializeDatabase` enables and verifies SQLite foreign-key enforcement before opening a write transaction. It creates tables if absent, inserts repeat-safe sample rows, recalculates all user standings, checks foreign-key integrity, and commits atomically; failures roll the transaction back and are reported by the CLI with a non-zero exit status.
 - `createSeedStatements` uses parameterized asynchronous `db.execute({ sql, args })` calls. Seed values are passed as arguments; no seed data is interpolated into SQL.
 - Seed user and badge inserts are repeat-safe. Seed papers, threads, and comments are checked by stable author/title or body/target combinations; unique constraints protect reviews, evaluations, titles, and badge awards.
-- `seedDatabase` inserts parent rows before dependent rows, resolves actual database IDs by unique usernames/titles, and throws explicitly if a required seed row cannot be resolved. `recalculateSeedStandings` applies category weights only to qualified papers, awards two proofreader points for each verified helpful review, and selects the highest matching title from `titles_catalog`.
+- `seedDatabase` inserts parent rows before dependent rows, resolves actual database IDs by unique usernames/titles, and throws explicitly if a required seed row cannot be resolved. `recalculateAllUserStandings` awards 2 points for each published paper plus its accreditation bonus when applicable, awards two proofreader points for each verified helpful review, and selects the highest matching title from `titles_catalog`.
 - `validateSeedTaxonomy` prevents sample paper disciplines/categories from drifting away from `config/taxonomy.js`.
-- The sample users have `NULL` password hashes and are not usable as login accounts. Qualified sample papers have positive community feedback and qualifying panel scores; pending and needs-revision examples remain available for lifecycle display.
+- The sample users have `NULL` password hashes and are not usable as login accounts. Accredited sample papers have positive community feedback and qualifying panel scores; unaccredited and revision-requested examples remain public.
 - Seeded committee/training-group affiliations remain account data; they are not used as platform branding.
 
 #### Governance/Guardrail Verification
@@ -74,8 +74,8 @@ This file defines constants only; it has no functions, request inputs, database 
 - Database reads and writes in the seed pipeline use parameterized libSQL `execute` calls; no request-provided values are accepted by this initializer.
 - Table checks constrain role, track, category, verdict, status, point ranges, rubric ranges, boolean flags, and valid comment target shape.
 - Sample author, reviewer, panelist, and comment identities are stored privately by foreign-key ID. Anonymous sample rows carry a public alias; public masking remains a responsibility of controllers/views and is not implemented by database initialization.
-- The seed data does not implement manual request validation, peer-review status transitions, or qualification decisions. Those remain application/controller responsibilities. Runtime controllers and the points engine use asynchronous libSQL; uploads use Vercel Blob with local `/uploads/` fallback for legacy records.
-- Initialization recomputes demo standings after inserting qualified papers, verified helpful reviews, and the title catalog; maker points derive only from qualified materials, and proofreader points derive only from verified helpful reviews.
+- The seed data does not implement manual request validation, peer-review status transitions, or accreditation decisions. Those remain application/controller responsibilities. Runtime controllers and the points engine use asynchronous libSQL; uploads use Vercel Blob with local `/uploads/` fallback for legacy records.
+- Initialization recomputes all user standings after inserting sample papers, verified helpful reviews, and the title catalog; maker points derive from publication plus accreditation, and proofreader points derive only from verified helpful reviews.
 
 ## Prompt 1.3 — Server Bootstrap and Manual Validation
 
@@ -113,7 +113,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - All request checks use explicit manual `if/else` logic; no Joi, Zod, or other schema-validation package is used.
 - No SQL is executed by middleware. Controllers remain responsible for parameterized database calls, authentication/authorization, target existence, and persisted records.
-- `validatePanelEvaluation` validates data shape only. The panel controller must still enforce the rubric average, peer-review consensus, and revision-request threshold before qualification.
+- `validatePanelEvaluation` validates data shape only. The panel controller must still enforce the rubric average, peer-review consensus, and revision-request threshold before awarding accreditation.
 - The validators normalize anonymity choices but do not mask author fields in responses; public identity masking belongs to the controller/view output path.
 - Peer-review ownership, duplicate reviews, `panel_member` role checks, review-state transitions, and point/title calculations are not decided from untrusted form data here.
 
@@ -157,7 +157,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - A configured production `SESSION_SECRET` must be at least 32 characters. If unset, the app generates an ephemeral process-only secret and logs a warning; deployments should configure a stable secret.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
 - Paper lifecycle, forum, panel, auth, and profile routes use session identity and controller checks; async database/network failures flow to the central Express error handler, remaining placeholders do not perform writes, and unknown paths return 404.
-- Uploads are stored under the three configured directories with randomized names and constrained file fields/types. Panel qualification and point awards remain outside this controller.
+- Uploads use randomized Vercel Blob paths with constrained file fields/types. Panel accreditation and point awards remain outside this validator.
 - No session identity is rendered directly by this bootstrap beyond the `currentUser` local. Anonymous masking remains an output-layer responsibility, including the public-record sanitizer used by paper and forum detail controllers.
 
 ### Runtime Dependency and Ignore Files
@@ -250,7 +250,7 @@ This file defines constants only; it has no functions, request inputs, database 
 | 200–230 | `.empire-header` and sub-elements — symmetrical seal/title/institution layout |
 | 232–255 | `.empire-navbar` — theme-aware Bulma navbar surfaces, links, hover, and burger bars |
 | 258–275 | `.empire-double-rule`, `.empire-card`, and card-heading framing |
-| 278–329 | `.badge-academic`, `.badge-olympiad`, and qualified/pending/revision status banners |
+| 278–329 | `.badge-academic`, `.badge-olympiad`, and accredited/unaccredited/revision status banners |
 | 332–362 | `.crest-panel-member`, prominent `.ladder-maker`, and subdued `.ladder-proofreader` |
 | 365–407 | Scholar profile list styles, centered `.docs-paper-sheet`, and editor toolbar foundation |
 | 408–567 | Composer-specific sheet controls, sticky toolbar, Markdown preview, math, problem/proof boxes, thumbnail preview, and filter pills |
@@ -264,7 +264,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - Bulma supplies the base component system; this stylesheet is loaded afterward to apply the archive's Empire journal visual identity.
 - The light `:root` palette uses Ermine parchment `#F5F0E6`, Imperial Azure ink `#18304F`, subdued heraldic gold `#76570F`, and Azure links `#173C64`. `[data-theme="dark"]` switches to Midnight Azure `#0C1726`, obsidian velvet `#15263D`, ermine text `#F7F1E5`, and muted antique gold `#B99A52`.
-- Palette mapping reserves gold for Empire rules, seals, and maker accents; Azure for light-mode emphasis; Gules for Olympiad/revision marks; and distinct green/gold/red foreground-and-surface pairs for qualified, pending, and revision states. Bulma primary/light buttons and select indicators inherit the same Azure/gold tokens; muted text, borders, and focus rings use theme-specific contrast-safe tokens.
+- Palette mapping reserves gold for Empire rules, seals, and maker accents; Azure for light-mode emphasis; Gules for Olympiad/revision marks; and distinct green/gold/red foreground-and-surface pairs for accredited, unaccredited, and revision states. Bulma primary/light buttons and select indicators inherit the same Azure/gold tokens; muted text, borders, and focus rings use theme-specific contrast-safe tokens.
 - Body, muted, accent, status, and link text colors meet or exceed WCAG AA contrast against their corresponding light/dark surfaces. Typography, mobile rules at 768px, and print rules are unchanged.
 - Heading sizes use `clamp()` so serif titles scale between phone and desktop widths. Inter is reserved for controls and UI, while JetBrains Mono styles mathematical and code content.
 - Empire header/card/rule classes provide symmetrical framing and double-rule borders. Track seals, review statuses, panel crests, and the two contribution ladders each have distinct visual treatments.
@@ -321,14 +321,14 @@ This file defines constants only; it has no functions, request inputs, database 
 |---|---|
 | 1–15 | Bulma navbar brand, inline column/laurel SVG emblem, and `archiveName` |
 | 17–29 | Mobile `.navbar-burger`, required ARIA attributes, keyboard focus, and its three bars |
-| 31–44 | Archive, academic, Olympiad, forum, upload, and conditional panel links |
+| 31–44 | Archive, academic, Olympiad, forum, upload, and conditional accreditation-desk links |
 | 46–72 | Theme toggle and session-dependent scholar/sign-in/register/sign-out controls |
 | 75–99 | Vanilla JS burger listener — toggles Bulma active classes and `aria-expanded` |
 
 #### Purpose & Data Flow
 
 - `archiveName` and `currentUser` come from the global `res.locals` middleware in `app.js`.
-- The panel docket appears only when `currentUser.role === 'panel_member'`; profile and sign-out controls appear only for a signed-in user.
+- The accreditation desk appears only when `currentUser.role === 'panel_member'`; profile and sign-out controls appear only for a signed-in user.
 - The burger listener resolves `data-target="mainNavbar"`, toggles the menu and button `.is-active` classes, and synchronizes its accessible expanded state.
 - The burger also supports Enter and Space keyboard activation, matching its button role.
 - The inline SVG is the La Codex Agham column/laurel emblem and its accessible title follows the `archiveName` local.
@@ -346,21 +346,21 @@ This file defines constants only; it has no functions, request inputs, database 
 | Lines | Template block |
 |---|---|
 | 1–9 | Responsive Bulma footer columns and `institutionName` identity |
-| 11–21 | Maker-category point weights, verified-proofreader points, and qualification award gate |
-| 23–29 | Panel qualification and revision-suspension explanation |
+| 11–21 | Maker-category publication/accreditation point splits and verified-proofreader points |
+| 23–29 | Panel accreditation threshold and public revision-request explanation |
 | 31–36 | Archive/institution closing line and deferred `/js/app-client.js` import |
 
 #### Purpose & Data Flow
 
 - `institutionName` and `archiveName` are rendered from global EJS locals.
-- The legend communicates 15/25/10 potential maker points, 2 verified-proofreader points, the panel rubric/peer consensus gate, and revision effects.
-- Bulma columns stack the institutional, points, and qualification sections on mobile screens.
+- The legend communicates publication plus accreditation maker points (15/25/10 total), 2 verified-proofreader points, the panel rubric/peer consensus gate, and public revision-request handling.
+- Bulma columns stack the institutional, points, and accreditation sections on mobile screens.
 - `app-client.js` is loaded deferred so shared theme and DOM bindings execute after parsing.
 
 #### Governance/Guardrail Verification
 
-- The footer describes points as qualification-dependent and distinguishes maker points from proofreader points.
-- It does not award points or decide qualification; those actions remain server-side governance responsibilities.
+- The footer distinguishes publication points from the optional accreditation bonus and separates maker points from proofreader points.
+- It does not award points or decide accreditation; those actions remain server-side governance responsibilities.
 - No identifying user data or client-side authorization is exposed through this partial.
 
 ## Prompt 3.1 — Shared Vanilla JavaScript
@@ -421,12 +421,12 @@ This file defines constants only; it has no functions, request inputs, database 
 - The page renders shared archive navigation and theme assets, then uses `academicSubjects`, `olympiads`, and `materialCategories` locals supplied by `app.js` for track/category selectors.
 - The form posts `title`, `abstract`, `track`, `discipline`, `category`, `body_markdown`, and `is_anonymous`, matching `validatePaperDeposit`. Its `document_file`, `media_file`, and `thumbnail_file` fields are parsed and stored by the papers router.
 - The composer keeps Markdown as the submitted manuscript source while exposing a separate preview target. Its print-only title and abstract mirrors are populated from the editor by `/js/editor.js`.
-- The anonymous-upload explanation distinguishes public masking from private account linkage and makes clear that points/titles are contingent on qualification.
+- The anonymous-upload explanation distinguishes public masking from private account linkage and explains that publication and accreditation points remain attached to the private account.
 
 #### Governance/Guardrail Verification
 
 - Track, discipline, and category options are emitted from canonical server locals; browser logic only filters which track's options are visible.
-- The form contains no client-authored point award or qualification status. Qualification remains a server/panel governance decision.
+- The form contains no client-authored point award or accreditation status. Accreditation remains a server/panel governance decision; publication is immediate.
 - EJS dynamic text and option values use escaped `<%=` output. The template does not embed user manuscript content as raw HTML.
 - The `/papers` POST target requires a signed-in session and passes through Multer and manual metadata validation before the controller writes the row.
 
@@ -463,7 +463,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - No React, Vue, external Markdown parser, or additional runtime dependency is used.
 - Client-side taxonomy filtering and `accept` attributes are usability aids only; the server validates taxonomy values and file extension/MIME pairs.
-- Anonymity is posted as a form choice, not used to erase the author's private identity; qualification and point/title calculations remain outside this script.
+- Anonymity is posted as a form choice, not used to erase the author's private identity; accreditation and point/title calculations remain outside this script.
 - Missing composer controls safely skip initialization; missing KaTeX is reported when math is present, and no success-shaped rendering fallback is provided.
 - Browser verification covered academic/Olympiad option switching, Markdown preview and KaTeX, proof-box output, HTML-as-text safety, toolbar math insertion, print CSS visibility, and the print-button call.
 
@@ -512,7 +512,7 @@ This file defines constants only; it has no functions, request inputs, database 
 | 92–94 | `hasUploadedFile(req, fieldName)` — detects buffers before upload |
 | 97–108 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
 | 111–113 | `showCompose(req, res)` — renders the deposit form |
-| 116–176 | `createPaper(req, res, next)` — uploads file buffers, saves returned Blob URLs, then inserts the pending paper |
+| 116–176 | `createPaper(req, res, next)` — uploads buffers, saves Blob URLs, publishes the paper, and awards publication points |
 | 179–285 | `showPaper(req, res, next)` — loads metadata/reviews/evaluations and sanitizes anonymous records before rendering |
 | 288–373 | `submitPeerReview(req, res, next)` — writes one review per user/paper, applies peer thresholds, and recalculates standing inside the write transaction |
 | 376–475 | `revisePaper(req, res, next)` — enforces author/status checks, uploads replacements, updates URLs, and resets review status |
@@ -520,7 +520,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Purpose & Data Flow
 
-- Every database operation uses asynchronous parameterized `db.execute({ sql, args })` calls. `put(filename, file.buffer, { access: 'public' })` uploads each supplied document/media/thumbnail; the returned `url` is stored directly in the corresponding paper path column. Deposit inserts `review_status = 'pending_panel'` and links `author_id` privately.
+- Every database operation uses asynchronous parameterized `db.execute({ sql, args })` calls. `put(filename, file.buffer, { access: 'public' })` uploads each supplied document/media/thumbnail; the returned `url` is stored directly in the corresponding paper path column. Deposit inserts `review_status = 'pending_panel'`, publishes immediately, awards 2 maker points, and links `author_id` privately.
 - Peer-review creation rejects the paper author and duplicate reviewers. A libSQL write transaction counts verdicts and marks `needs_revision` when requests are at least two or exceed positive verdicts.
 - Revisions require the exact original `author_id` and `needs_revision` state. A revised manuscript or document/media file is required; the update increments `revision_count`, clears panel notes, and returns status to `pending_panel`.
 - Public paper and review queries select `CASE`-masked author labels and omit usernames for anonymous users. `showPaper` computes ownership before passing records through `sanitizePublicAuthor`, so the view receives no private author IDs for anonymous records.
@@ -528,9 +528,9 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Governance/Guardrail Verification
 
-- Peer-review rubric/verdict values are validated before persistence. No client-supplied status, author id, point value, or qualification field is trusted.
+- Peer-review rubric/verdict values are validated before persistence. No client-supplied status, author ID, point value, or accreditation field is trusted.
 - Anonymous uploads/reviews preserve the private foreign-key identity while their public display name is the generated alias.
-- This controller does not calculate points directly; it invokes the async shared standing engine on the active transaction when peer consensus suspends a previously qualified paper.
+- This controller invokes the async standing engine on the active transaction for publication and when peer consensus removes an accreditation bonus.
 - BibTeX/APA and user-authored text are rendered through escaped EJS output. The controller does not emit user Markdown as HTML.
 - The schema permits one peer review per user per paper; duplicate review attempts return HTTP 409.
 
@@ -540,11 +540,11 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Template block |
 |---|---|
-| 1–72 | Shared page layout, Empire header, track/category seals, and review-state banners |
-| 74–98 | Four accessible tab triggers for manuscript, peer reviews, panel evaluation, and citations |
+| 1–72 | Shared page layout, Empire header, track/category seals, and publication/accreditation state banners |
+| 74–98 | Four accessible tab triggers for manuscript, peer reviews, panel accreditation, and citations |
 | 100–150 | Manuscript/abstract, thumbnail, PDF/video/audio players, and escaped Markdown source |
 | 152–223 | Peer-review form, scores/feedback/anonymity, and masked review list |
-| 224–248 | Panel rubric and evaluation history |
+| 224–248 | Panel accreditation rubric and decision history |
 | 249–280 | Downloads and copyable BibTeX/APA citations |
 | 281–320 | Author-only revision drawer and multipart revised-version form |
 | 321–323 | Shared footer and document close |
@@ -553,7 +553,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - The view displays paper metadata and the controller-computed public attribution. It never outputs an anonymous author's username.
 - Tab buttons target matching `.tab-panel` IDs; shared `app-client.js` applies ARIA tab behavior and citation-copy feedback.
-- The `needs_revision` banner distinguishes peer-requested revisions from panel requests. Only `canRevise`, computed by comparing the private session id to `paper.author_id`, reveals the re-upload drawer.
+- The `needs_revision` banner distinguishes peer-requested revisions from panel recommendations while explicitly retaining public availability. Only `canRevise`, computed by comparing the private session ID to `paper.author_id`, reveals the re-upload drawer.
 - Blob URLs are used directly for thumbnails, PDF embeds, audio/video sources, and download links. Legacy local relative paths continue to resolve through `/uploads/` during development.
 
 #### Governance/Guardrail Verification
@@ -576,22 +576,23 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–6 | Canonical category weights and fixed proofreader award |
-| 8–119 | `recalculateUserStanding(db, userId, activeTransaction)` — asynchronously recomputes both point totals/titles, using an existing transaction when supplied |
-| 121–124 | `module.exports` — exports the recalculation function |
+| 1–5 | Taxonomy import and fixed proofreader award |
+| 7–45 | `calculateMakerPoints(contributions)` — validates grouped source counts and computes publication/accreditation totals |
+| 47–153 | `recalculateUserStanding(db, userId, activeTransaction)` — asynchronously recomputes both point totals/titles, using an existing transaction when supplied |
+| 155–158 | `module.exports` — exports both maker calculation helpers |
 
 #### Purpose & Data Flow
 
-- Maker points are recomputed by counting the user's `qualified` papers by category and applying the canonical 15/25/10 weights from `MATERIAL_CATEGORIES`.
+- Maker points are recomputed from all published papers: each contributes 2 points, and each `qualified` paper adds the remaining category bonus from `MATERIAL_CATEGORIES` (13/23/8).
 - Proofreader points are recomputed as two points for every peer review with `is_helpful_verified = 1`.
 - The highest eligible maker and proofreader thresholds are selected separately from `titles_catalog`; absent thresholds store a `NULL` current title.
-- Parameterized `db.execute({ sql, args })` queries derive both ladders from persisted source rows. The engine owns a write transaction by default or participates in its caller's active transaction, then returns recalculated totals/titles; repeating it is idempotent.
+- Parameterized `db.execute({ sql, args })` queries derive both ladders from persisted source rows. Profiles use the same pure maker-point calculation to show accurate totals without requiring a migration; writes persist recalculated totals transactionally.
 
 #### Governance/Guardrail Verification
 
 - All source queries and updates are asynchronous parameterized libSQL calls with bound user IDs.
-- Invalid database handles and user IDs throw; a missing user or unknown qualified category also fails explicitly.
-- Point totals derive from persisted qualification/review rows, not request-provided values. No new points are granted for pending or revision-requested papers.
+- Invalid database handles and user IDs throw; a missing user or unknown published category also fails explicitly.
+- Point totals derive from persisted publication/accreditation/review rows, not request-provided values. Revision requests remove only the accreditation bonus, not publication points.
 
 ### `routes/panel.js`
 
@@ -601,13 +602,13 @@ This file defines constants only; it has no functions, request inputs, database 
 |---|---|
 | 1–6 | Express, manual validator, and panel controller imports |
 | 8–10 | Router-wide committee authorization |
-| 12–18 | `GET /panel` docket and validated `POST /panel/papers/:id/evaluation` |
+| 12–18 | `GET /panel`, validated `POST /panel/papers/:id/accreditation`, and legacy `/evaluation` alias |
 | 20–21 | Router export |
 
 #### Purpose & Data Flow
 
-- The router applies the panel-member gate before rendering or evaluating any panel route.
-- Evaluation requests use the existing manual validator before entering the controller; no client-supplied status or points are accepted.
+- The router applies the panel-member gate before rendering or submitting an accreditation decision.
+- Accreditation requests use the existing manual validator before entering the controller; no client-supplied status or points are accepted.
 - The `/auth` routes populate `req.session.user`; panel access still requires a persisted `panel_member` role and a successful database role check.
 
 #### Governance/Guardrail Verification
@@ -626,17 +627,17 @@ This file defines constants only; it has no functions, request inputs, database 
 | 26–35 | `getAllowedOrgTags(orgTags)` — filters persisted tags against supported committee groups |
 | 37–64 | `requirePanelMember(req, res, next)` — validates session and persisted role, then loads assigned tags |
 | 67–77 | `getControllerPanelMember(req, res)` — repeats the controller-level authorization check |
-| 80–135 | `showDocket(req, res, next)` — asynchronously loads pending papers, masked attribution, rubric state, and consensus counts |
-| 138–277 | `submitEvaluation(req, res, next)` — validates state, organization membership, rubric/consensus gates, and transactionally saves status/evaluation/standing |
+| 80–135 | `showDocket(req, res, next)` — asynchronously loads public, unaccredited papers, masked attribution, rubric state, and consensus counts |
+| 138–277 | `submitAccreditation(req, res, next)` — validates state, organization membership, rubric/consensus gates, and transactionally saves accreditation/evaluation/standing |
 | 280–287 | Exports route middleware, handlers, and supported organization tags |
 
 #### Purpose & Data Flow
 
-- The docket lists only `pending_panel` papers, masks anonymous authors, shows assigned committee tags, and summarizes positive/revision peer-review counts.
+- The docket lists all unaccredited papers, masks anonymous authors, shows assigned committee tags, and summarizes positive/revision peer-review counts.
 - Committee organization choices are restricted to the member's stored, allow-listed `org_tags`; unsupported or unassigned tags are rejected.
-- A `qualified` decision requires a rubric average of at least 4.0, at least one positive peer review, more positive than revision-requesting reviews, and fewer than two revision requests.
-- `needs_revision` decisions require remarks but do not require positive consensus. Either accepted decision updates the paper and upserts that panelist's rubric evaluation.
-- Qualification status, evaluation history, and the author's recalculated standing commit in one asynchronous libSQL write transaction. A paper that leaves `pending_panel` cannot be evaluated again until its workflow returns to that state.
+- Awarding the accreditation seal (stored as `qualified`) requires a rubric average of at least 4.0, at least one positive peer review, more positive than revision-requesting reviews, and fewer than two revision requests.
+- `needs_revision` recommendations require remarks but do not require positive consensus; the paper remains public and can still be reconsidered for accreditation. Either decision updates the paper and upserts that panelist's rubric record.
+- Accreditation status, evaluation history, and the author's recalculated standing commit in one asynchronous libSQL write transaction. Already-accredited papers cannot be re-evaluated through this desk.
 
 #### Governance/Guardrail Verification
 
@@ -645,7 +646,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - All dynamic SQL values are passed through `args`. Rubric bounds and decision values are manually validated before the controller; average, review consensus, paper state, and assigned-tag membership are checked server-side.
 - The `panel_evaluations` uniqueness constraint is handled with a parameterized upsert for a panelist's existing evaluation.
 - Database/network errors are forwarded with `next(error)` to the central Express error handler.
-- Browser sliders update only their adjacent visible outputs; the server remains authoritative for every score and qualification gate.
+- Browser sliders update only their adjacent visible outputs; the server remains authoritative for every score and accreditation gate.
 
 ### `views/panel-docket.ejs`
 
@@ -655,8 +656,8 @@ This file defines constants only; it has no functions, request inputs, database 
 |---|---|
 | 1–10 | Shared document head and navbar |
 | 12–39 | Empire committee heading, supported/assigned org tags, and save confirmation |
-| 42–70 | Pending paper cards, archive metadata, masked author, and category/discipline seals |
-| 72–86 | Peer-review consensus counts and explicit qualification availability state |
+| 42–70 | Public unaccredited paper cards, archive metadata, masked author, and category/discipline seals |
+| 72–86 | Peer-review consensus counts and accreditation availability state |
 | 88–182 | Organization selection, three rubric sliders, decision, remarks, and submission form |
 | 184–185 | Shared footer |
 | 188–207 | Slider-to-output DOM binding |
@@ -664,23 +665,23 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Purpose & Data Flow
 
-- EJS receives only controller-selected pending papers and privacy-masked author display names.
-- Every supported committee group is displayed, with the member's assigned tags emphasized; the evaluation selector contains only assigned tags.
-- Each card shows community consensus and three 1–5 rubric sliders for rigor, clarity, and originality. A revision request is the safe default.
-- The inline DOM binding updates each `<output>` beside its slider; server validation and controller checks independently revalidate the submitted values and qualification requirements.
+- EJS receives only controller-selected unaccredited public papers and privacy-masked author display names.
+- Every supported committee group is displayed, with the member's assigned tags emphasized; the accreditation selector contains only assigned tags.
+- Each card shows community consensus and three 1–5 rubric sliders for rigor, clarity, and originality. A revision recommendation is the safe default and never unpublishes the deposit.
+- The inline DOM binding updates each `<output>` beside its slider; server validation and controller checks independently revalidate submitted values and accreditation requirements.
 
 #### Governance/Guardrail Verification
 
 - EJS dynamic text and attributes use escaped output. Anonymous papers display their public alias rather than a username.
 - The form is omitted for panel accounts with no assigned supported organization tags.
-- Qualification criteria are shown as text, and consensus/status indicators include words rather than relying only on color.
+- Accreditation criteria are shown as text, and consensus/status indicators include words rather than relying only on color.
 - Inline EJS comments explain the data/display blocks, and inline JavaScript comments document the score-output DOM binding.
 
-### Qualification and Standing Verification
+### Accreditation and Standing Verification
 
 - A seeded-SQLite HTTP integration check confirmed ordinary scholars and sessions with a forged panel role receive 403, while a persisted panel member can render and submit the docket.
-- The integration check qualified a seeded paper only after a passing rubric and positive peer consensus, verified 40 maker points/`Archival Fellow` plus two proofreader points, and confirmed repeated recalculation is idempotent.
-- It also confirmed that no-review qualification is rejected, a below-threshold rubric cannot qualify, a revision request is accepted with remarks, and peer-triggered revision revokes previously qualified maker points.
+- The integration check accredited a seeded paper only after a passing rubric and positive peer consensus, verified publication plus accreditation maker points and two proofreader points, and confirmed repeated recalculation is idempotent.
+- It also confirmed that no-review accreditation is rejected, a below-threshold rubric cannot award a seal, a revision recommendation is accepted with remarks, and peer-triggered revision removes only the accreditation bonus.
 - JavaScript syntax checks and panel-docket EJS rendering passed; the rendered page contains all six supported organization tags and the expected sliders/consensus UI.
 - Browser verification confirmed the docket renders with assigned-tag choices, and moving a rubric slider updates its associated visible score output.
 
@@ -700,15 +701,15 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Purpose & Data Flow
 
-- `readHomeFilters` accepts the supported all/academic/Olympiad/needs-review filters and limits search input to 200 characters. Unknown disciplines return HTTP 400 rather than entering the query.
-- `showHome` uses asynchronous parameterized `db.execute({ sql, args })` queries for papers and (except for needs-review-only) active threads. Escaped `LIKE` patterns preserve literal search behavior.
-- `showHome` obtains the shared libSQL connection, assigns category labels and awarded/potential maker points, merges/sorts both result sets newest-first, and renders `views/index.ejs`.
+- `readHomeFilters` accepts all/academic/Olympiad/unaccredited filters, retains `needs-review` as a compatibility alias, and limits search input to 200 characters. Unknown disciplines return HTTP 400 rather than entering the query.
+- `showHome` uses asynchronous parameterized `db.execute({ sql, args })` queries for papers and (except for unaccredited-only) active threads. Escaped `LIKE` patterns preserve literal search behavior.
+- `showHome` obtains the shared libSQL connection, assigns category labels and publication/accreditation point splits, merges/sorts both result sets newest-first, and renders `views/index.ejs`.
 - Paper and thread queries choose public author attribution in SQL; anonymous records expose their alias rather than a username. Only canonical taxonomy choices are used to classify threads.
 
 #### Governance/Guardrail Verification
 
 - The homepage is server-rendered with EJS and uses parameterized libSQL queries; no client-side framework or schema-validation library is introduced.
-- Pending papers show potential points only; maker points are displayed as awarded only for qualified deposits.
+- Every paper is publicly listed immediately. Unaccredited papers display publication points and the larger potential accreditation bonus separately.
 - Invalid filters, oversized terms, and invalid disciplines return HTTP 400. Async query errors are forwarded to Express error handling.
 
 ### `controllers/forumController.js`
@@ -773,14 +774,14 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File / lines | Template responsibility |
 |---|---|
-| `views/index.ejs` 1–165 | Search-first archive form, canonical filter pills, and mixed paper/thread live stream |
+| `views/index.ejs` 1–165 | Search-first archive form, unaccredited filter pill, and mixed paper/thread live stream |
 | `views/forum.ejs` 1–216 | Academic/Olympiad directory grids, authenticated text-only thread form, and searchable thread list |
 | `views/thread-detail.ejs` 1–117 | Standalone problem, discussion replies, anonymity labels, and author-only solution control |
 
 #### Purpose & Data Flow
 
 - Each page includes the shared head, navbar, and footer partials, preserving the site-wide theme, navigation, KaTeX, and governance legend.
-- The homepage submits search filters through GET and renders one stream containing paper metadata/thumbnails and open problem threads. Its point label distinguishes awarded points from points pending qualification.
+- The homepage submits search filters through GET and renders one stream containing public paper metadata/thumbnails and open problem threads. Its point label distinguishes publication points from the optional accreditation bonus.
 - The forum template loops over both canonical taxonomies and offers a no-upload problem form only to a signed-in scholar. The detail template shows chronological replies and conditionally renders the solution action based on the controller-provided ownership boolean.
 
 #### Governance/Guardrail Verification
@@ -988,15 +989,15 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Purpose & Data Flow
 
-- Profile lookup, public qualified lists, owner-only revision drafts, title tiers, and bio updates use asynchronous parameterized `db.execute({ sql, args })` calls.
-- Qualified academic and Olympiad publications are queried separately and require `review_status = 'qualified'` plus `is_anonymous = 0`. Revision-requested records are queried only for the matching profile owner and also require `is_anonymous = 0`.
+- Profile lookup, public academic/Olympiad lists, maker-point source rows, title tiers, and bio updates use asynchronous parameterized `db.execute({ sql, args })` calls.
+- Academic and Olympiad publications are queried separately and include every status while requiring `is_anonymous = 0`; anonymous deposits remain excluded from public profiles.
 - `buildLadder` uses persisted points/current-title values and ordered `titles_catalog` thresholds to calculate each ladder independently, including next title, points remaining, progress percentage, and perk descriptions.
 - `updateBio` requires a valid logged-in user whose session ID matches the profile ID. It permits clearing a bio, caps it at 5,000 characters, and writes only `cv_bio`.
 
 #### Governance/Guardrail Verification
 
-- Anonymous uploads are excluded by SQL from every public qualified list and every owner draft list. No anonymous paper title, abstract, or ID is passed to the profile template.
-- Only an owner receives `privateRevisionDrafts` or an editable bio form; non-owner POST attempts return HTTP 403, and unauthenticated writes redirect to login.
+- Anonymous uploads are excluded by SQL from every public publication list. No anonymous paper title, abstract, or ID is passed to the profile template.
+- Only an owner receives an editable bio form; non-owner POST attempts return HTTP 403, and unauthenticated writes redirect to login.
 - Bio validation is manual `if/else` logic. Route usernames and bio lengths are checked before database use, and user-derived SQL values are passed through `args`.
 - Panel badges are restricted to the known committee tags and only rendered when the persisted profile role is `panel_member`.
 
@@ -1028,21 +1029,21 @@ This file defines constants only; it has no functions, request inputs, database 
 |---|---|
 | 1–30 | Shared layout, scholar CV heading, batch year, and update status |
 | 31–82 | Left-column panel crest and owner-editable/public research bio |
-| 85–149 | Separate academic and Olympiad qualified publication lists plus private owner drafts |
+| 85–149 | Separate public academic and Olympiad publication lists with accreditation states |
 | 150–220 | Right-column maker and proofreader ladders, thresholds, progress, and perks |
 | 224–226 | Shared footer and document close |
 
 #### Purpose & Data Flow
 
-- The left column presents scholar identity, a conditional committee crest, a public research bio, and separate qualified academic/Olympiad publications.
-- The signed-in owner receives a bio editor and a separate private revision-draft list. The template does not receive anonymous papers.
-- The right column emphasizes Reviewer-Maker standing and presents Proofreader standing as a separate, subdued ladder. It shows current title, points, next milestone, progress, and catalog perks; explanatory text distinguishes qualified-deposit points (15/25/10) from verified helpful-review points (2).
+- The left column presents scholar identity, a conditional committee crest, a public research bio, and separate academic/Olympiad publications spanning accreditation states.
+- The signed-in owner receives a bio editor; all listed non-anonymous deposits are already public, and the template never receives anonymous papers.
+- The right column emphasizes Reviewer-Maker standing and presents Proofreader standing as a separate, subdued ladder. It shows current title, points, next milestone, progress, and catalog perks; explanatory text distinguishes publication points, accreditation bonuses (13/23/8), and verified helpful-review points (2).
 
 #### Governance/Guardrail Verification
 
-- All profile-provided strings use escaped EJS output. The bio editor appears only when `isOwner` is true, and drafts are rendered only from the owner-filtered controller data.
-- Anonymous uploads are not displayed, including to the owner, and publication sections label only qualified non-anonymous records.
-- Inline EJS comments explain the display conditions for the committee crest, bio editor, publication lists, and private drafts.
+- All profile-provided strings use escaped EJS output. The bio editor appears only when `isOwner` is true.
+- Anonymous uploads are not displayed, including to the owner; public publication sections show accreditation state for non-anonymous records.
+- Inline EJS comments explain the display conditions for the committee crest, bio editor, and publication lists.
 
 ### `public/css/empire-theme.css`
 
@@ -1082,15 +1083,15 @@ This file defines constants only; it has no functions, request inputs, database 
 
 ### Scholar Profile Verification
 
-- A temporary-SQLite HTTP integration test rendered qualified academic work, both title ladders, and the panel crest with assigned org badges.
-- It verified anonymous qualified/revision papers are absent, while a non-anonymous `needs_revision` draft appears only to its owner.
+- A temporary-SQLite integration check rendered public academic work, both title ladders, and the panel crest with assigned org badges.
+- It verified non-anonymous deposits are listed publicly across accreditation states and anonymous papers remain excluded from profile publication lists.
 - It confirmed bio changes reject unauthenticated and non-owner requests, accept owner updates, reject bios over 5,000 characters, and return expected errors for invalid/missing usernames.
 - JavaScript syntax and whitespace checks passed; the temporary database was removed after testing.
 
 ## Prompt 7.3 — Async libSQL Controllers and Points Engine
 
 - `app.js`, all six feature controllers, and `utils/pointsEngine.js` now use the shared `@libsql/client` connection with parameterized `db.execute({ sql, args })` operations.
-- Peer-review consensus, panel qualification, user registration, and verified-solution writes use asynchronous write transactions. The points engine can join a caller's transaction so qualification or review status and derived standings commit together.
+- Peer-review consensus, panel accreditation, user registration, and verified-solution writes use asynchronous write transactions. The points engine can join a caller's transaction so publication/accreditation status and derived standings commit together.
 - Existing manual validators, panel rubric/peer-consensus gates, review-triggered revision rules, alias masking, and separate maker/proofreader calculations remain in force. Database and network errors are forwarded to the central Express error handler.
 - An isolated local-libSQL HTTP integration exercised registration/login, anonymous paper deposit and public masking, peer review, panel qualification, points recalculation, forum thread/comment/solution writes, profile reads, negative-review revision requests, and author revision reset.
 - Syntax checks and `git diff --check` passed. Turso credentials were placeholders during validation, so remote database connectivity was not exercised.
@@ -1101,3 +1102,17 @@ This file defines constants only; it has no functions, request inputs, database 
 - `paperController.js` uploads each in-memory buffer with `put(..., { access: 'public' })`, saves the returned Blob URL directly in the corresponding paper path column, removes newly created blobs after a failed save, and deletes replaced Blob objects after a successful revision.
 - Paper-detail and homepage media links use HTTPS Blob URLs directly and retain `/uploads/` fallback for legacy local paths.
 - `app.js` starts a listener only for direct local execution and exports the Express app for `@vercel/node`. The real Blob service requires `BLOB_READ_WRITE_TOKEN`; use a configured Vercel Blob store for deployment verification.
+
+## Prompt 8.3 — Open Publishing and Panel Accreditation
+
+This section supersedes the earlier panel-approval visibility and points behavior described above.
+
+- No database columns, tables, or stored status values were renamed or removed. `papers.review_status` continues to use `pending_panel`, `qualified`, and `needs_revision`; these values now describe accreditation state, not publication access.
+- Every new deposit is public immediately. `pending_panel` means published and awaiting optional accreditation, `qualified` means the panel accreditation seal was awarded, and `needs_revision` records a public revision recommendation. Revision requests never unpublish a paper.
+- The homepage lists papers in every state. Its `Unaccredited` filter includes all papers whose status is not `qualified`; the previous `needs-review` query value remains accepted as a compatibility alias.
+- Scholar profiles list all non-anonymous academic and Olympiad deposits, each labeled with its accreditation state. Anonymous deposits remain excluded from public profile lists.
+- `/panel` is an optional accreditation desk for unaccredited published deposits. The new `POST /panel/papers/:id/accreditation` route records panel decisions; the former `/evaluation` endpoint remains as a compatibility alias. Awarding a seal still requires the 4.0/5 rubric threshold and positive peer consensus; recommending revision leaves the work public.
+- Each category preserves its existing maximum maker points (15 / 25 / 10). A public deposit earns 2 points immediately; accreditation adds the balance (13 / 23 / 8). Standing recalculation uses persisted publication and accreditation states, so revoking a seal removes only the accreditation bonus. Profile totals are computed from source rows, so existing accounts display the updated policy without a database migration.
+- `db/init.js` seeds the same schema and state values, and its standing calculation uses the same split-point rule to refresh persisted totals for all users. No destructive Turso migration is required for this transition.
+- The composer, archive cards, paper detail, profile, panel desk, and shared footer distinguish public availability from the optional accreditation seal. `.status-accredited` and `.status-unaccredited` use the existing contrast-safe success and pending theme tokens.
+- An isolated SQLite integration check passed for immediate publication points, the accreditation bonus and its removal after revision, public-profile visibility, the unaccredited/legacy filters, and an authorized panel accreditation decision.
