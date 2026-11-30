@@ -121,6 +121,15 @@
                      src="<%= paperAssetUrl(paper.thumbnail_path) %>"
                      alt="Thumbnail for <%= paper.title %>">
               <% } %>
+              <% if (paperAttachments.length > 0) { %>
+                <div class="attachment-gallery" aria-label="Additional paper images">
+                  <% paperAttachments.forEach(function (attachment) { %>
+                    <img src="<%= paperAssetUrl(attachment.blob_url) %>"
+                         alt="Image attached to <%= paper.title %>"
+                         loading="lazy">
+                  <% }); %>
+                </div>
+              <% } %>
 
               <% if (paper.file_path && /\.pdf$/i.test(paper.file_path)) { %>
                 <div class="paper-media-frame">
@@ -316,7 +325,17 @@
               <label class="label" for="revision-thumbnail">Replacement thumbnail</label>
               <input id="revision-thumbnail" class="input" type="file" name="thumbnail_file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
             </div>
-            <p class="help">Each uploaded file must be 250 MB or smaller. Replaced files are removed after the new version is saved.</p>
+            <div class="field">
+              <label class="label" for="revision-images">Additional images</label>
+              <input id="revision-images"
+                     class="input"
+                     type="file"
+                     name="image_files"
+                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                     multiple>
+              <p class="help">JPEG, PNG, or WebP. Up to 64 images, within the 4 MB total upload limit.</p>
+            </div>
+            <p class="help">All uploaded files together must be 4 MB or smaller. Replaced files are removed after the new version is saved.</p>
             <button class="button is-primary" type="submit">Submit revised version</button>
           </form>
         </details>

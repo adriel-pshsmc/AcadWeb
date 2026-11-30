@@ -55,13 +55,16 @@
         </div>
       </section>
 
-      <%# Signed-in scholars can compose a text-only problem thread with public anonymity. %>
+      <%# Signed-in scholars can compose a standalone problem thread with optional images. %>
       <section class="section forum-compose-section" aria-labelledby="new-thread-title">
         <div class="container forum-compose-container">
           <% if (currentUser) { %>
-            <form class="empire-card forum-thread-form" action="/forum" method="post">
+            <form class="empire-card forum-thread-form"
+                  action="/forum"
+                  method="post"
+                  enctype="multipart/form-data">
               <h2 class="empire-card__heading" id="new-thread-title">New Problem Thread</h2>
-              <p class="help">This post is independent of the reviewer repository and has no file upload.</p>
+              <p class="help">This post is independent of the reviewer repository. Add up to 64 photos (4 MB total).</p>
 
               <div class="field">
                 <label class="label" for="thread-title">Problem title</label>
@@ -107,6 +110,17 @@
                             placeholder="Write the problem and your work. Use $...$ inline or $$...$$ for display math."></textarea>
                 </div>
                 <p class="help">LaTeX: use <code>$...$</code> inline or <code>$$...$$</code> on its own line.</p>
+              </div>
+
+              <div class="field">
+                <label class="label" for="thread-images">Photos (optional)</label>
+                <input class="input"
+                       id="thread-images"
+                       type="file"
+                       name="image_files"
+                       accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                       multiple>
+                <p class="help">JPEG, PNG, or WebP. Maximum 64 images and 4 MB combined.</p>
               </div>
 
               <%# Anonymous threads retain author_id privately for ownership and moderation. %>
@@ -175,7 +189,11 @@
 
           <% if (threads.length === 0) { %>
             <div class="empire-card forum-empty-state">
-              <p>No problem threads match this board yet. Start one above.</p>
+              <% if (forumSearch.query || forumSearch.discipline) { %>
+                <p>No problem threads match these filters. <a href="/forum">Clear the search and filters</a> or start a new thread above.</p>
+              <% } else { %>
+                <p>No problem threads have been posted yet. Be the first to start one above.</p>
+              <% } %>
             </div>
           <% } %>
 

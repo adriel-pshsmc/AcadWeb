@@ -7,6 +7,11 @@ const {
 } = require('../config/taxonomy');
 const { createAnonymousAlias } = require('../utils/anonymous');
 const { sanitizePublicAuthor } = require('../utils/anonymizer');
+const {
+  uploadBlobFiles,
+  discardUploadedBlobs,
+  removeStoredBlobs
+} = require('../utils/blobStorage');
 
 const academicDisciplinePlaceholders = ACADEMIC_SUBJECTS.map(() => '?').join(', ');
 
@@ -81,6 +86,31 @@ function readRouteId(req, res, fieldName) {
   return id;
 }
 
+async function getAccountPermissions(db, userId) {
+  if (!Number.isSafeInteger(userId) || userId < 1) {
+    return null;
+  }
+  const result = await db.execute({
+    sql: 'SELECT role, is_admin FROM users WHERE id = ?',
+    args: [userId]
+  });
+  return result.rows[0] || null;
+}
+
+function canModerateForum(account) {
+  return Boolean(account &&
+    (account.role === 'panel_member' || Number(account.is_admin) === 1));
+}
+
+function canDeleteOwnedContent(account, ownerId, userId) {
+  return Boolean(account &&
+    (Number(ownerId) === Number(userId) || canModerateForum(account)));
+}
+
+function getUploadedImages(req) {
+  return Array.isArray(req.files) ? req.files : [];
+}
+
 // Render the categorized directory and latest standalone problem threads.
 async function showForum(req, res, next) {
   const filters = readForumFilters(req, res);
@@ -135,12 +165,16 @@ async function showForum(req, res, next) {
   }
 }
 
-// Create a no-upload problem thread and privately retain its author ID.
+// Create a problem thread, storing optional images in Blob and the relation in libSQL.
 async function createThread(req, res, next) {
   const isAnonymous = req.body.is_anonymous === true;
+  const uploadedBlobUrls = [];
+  let transaction;
   try {
     const db = getDatabase(req);
-    const result = await db.execute({
+    const images = await uploadBlobFiles(getUploadedImages(req), 'forum-images', uploadedBlobUrls);
+    transaction = await db.transaction('write');
+    const result = await transaction.execute({
       sql: `
         INSERT INTO threads
           (author_id, title, body_markdown, discipline, is_anonymous, anon_alias)
@@ -155,8 +189,24 @@ async function createThread(req, res, next) {
         isAnonymous ? createAnonymousAlias() : null
       ]
     });
+    const threadId = Number(result.lastInsertRowid);
+    for (const image of images) {
+      await transaction.execute({
+        sql: `
+          INSERT INTO attachments (uploader_id, thread_id, blob_url, content_type)
+          VALUES (?, ?, ?, ?)
+        `,
+        args: [req.session.user.id, threadId, image.url, image.contentType]
+      });
+    }
+    await transaction.commit();
+    transaction = null;
     return res.redirect(303, `/forum/${result.lastInsertRowid}`);
   } catch (error) {
+    if (transaction) {
+      await transaction.rollback();
+    }
+    await discardUploadedBlobs(uploadedBlobUrls);
     return next(error);
   }
 }
@@ -192,31 +242,67 @@ async function showThread(req, res, next) {
       return res.status(404).type('text').send('Problem thread not found.');
     }
 
-    const commentsResult = await db.execute({
-      sql: `
-        SELECT comment.id, comment.author_id, comment.body_markdown,
-               comment.is_verified_solution, comment.is_anonymous,
-               comment.anon_alias, comment.created_at,
-               CASE WHEN comment.is_anonymous = 1
-                 THEN COALESCE(comment.anon_alias, 'Anonymous Scholar')
-                 ELSE author.display_name
-               END AS public_author_name,
-               CASE WHEN comment.is_anonymous = 1 THEN NULL ELSE author.username
-                 END AS public_author_username
-        FROM comments comment
-        JOIN users author ON author.id = comment.author_id
-        WHERE comment.thread_id = ?
-        ORDER BY comment.is_verified_solution DESC, comment.created_at ASC, comment.id ASC
-      `,
-      args: [threadId]
-    });
     const user = req.session && req.session.user;
-    // Check ownership before removing private IDs from the records sent to EJS.
+    const [commentsResult, attachmentsResult, account] = await Promise.all([
+      db.execute({
+        sql: `
+          SELECT comment.id, comment.author_id, comment.body_markdown,
+                 comment.is_verified_solution, comment.is_anonymous,
+                 comment.anon_alias, comment.created_at,
+                 CASE WHEN comment.is_anonymous = 1
+                   THEN COALESCE(comment.anon_alias, 'Anonymous Scholar')
+                   ELSE author.display_name
+                 END AS public_author_name,
+                 CASE WHEN comment.is_anonymous = 1 THEN NULL ELSE author.username
+                   END AS public_author_username
+          FROM comments comment
+          JOIN users author ON author.id = comment.author_id
+          WHERE comment.thread_id = ?
+          ORDER BY comment.is_verified_solution DESC, comment.created_at ASC, comment.id ASC
+        `,
+        args: [threadId]
+      }),
+      db.execute({
+        sql: `
+          SELECT id, thread_id, comment_id, blob_url, content_type, created_at
+          FROM attachments
+          WHERE thread_id = ?
+             OR comment_id IN (SELECT id FROM comments WHERE thread_id = ?)
+          ORDER BY id ASC
+        `,
+        args: [threadId, threadId]
+      }),
+      user ? getAccountPermissions(db, user.id) : Promise.resolve(null)
+    ]);
+
+    const attachmentsByCommentId = new Map();
+    const threadAttachments = [];
+    for (const attachment of attachmentsResult.rows) {
+      if (attachment.comment_id === null || attachment.comment_id === undefined) {
+        threadAttachments.push(attachment);
+        continue;
+      }
+      const current = attachmentsByCommentId.get(Number(attachment.comment_id)) || [];
+      current.push(attachment);
+      attachmentsByCommentId.set(Number(attachment.comment_id), current);
+    }
+
     const canMarkSolutions = Boolean(user && Number(user.id) === Number(thread.author_id));
+    const canDeleteThread = Boolean(user &&
+      canDeleteOwnedContent(account, thread.author_id, user.id));
     return res.render('thread-detail', {
-      thread: sanitizePublicAuthor(thread),
-      comments: commentsResult.rows.map(sanitizePublicAuthor),
-      canMarkSolutions
+      thread: {
+        ...sanitizePublicAuthor(thread),
+        attachments: threadAttachments
+      },
+      comments: commentsResult.rows.map((comment) => ({
+        ...sanitizePublicAuthor(comment),
+        attachments: attachmentsByCommentId.get(Number(comment.id)) || [],
+        canDelete: Boolean(user &&
+          canDeleteOwnedContent(account, comment.author_id, user.id))
+      })),
+      canMarkSolutions,
+      canDeleteThread
     });
   } catch (error) {
     return next(error);
@@ -231,6 +317,8 @@ async function createComment(req, res, next) {
   }
 
   const isAnonymous = req.body.is_anonymous === true;
+  const uploadedBlobUrls = [];
+  let transaction;
   try {
     const db = getDatabase(req);
     const threadResult = await db.execute({
@@ -241,7 +329,20 @@ async function createComment(req, res, next) {
       return res.status(404).type('text').send('Problem thread not found.');
     }
 
-    await db.execute({
+    const images = await uploadBlobFiles(getUploadedImages(req), 'forum-images', uploadedBlobUrls);
+    transaction = await db.transaction('write');
+    const currentThread = await transaction.execute({
+      sql: 'SELECT id FROM threads WHERE id = ?',
+      args: [threadId]
+    });
+    if (currentThread.rows.length === 0) {
+      await transaction.rollback();
+      transaction = null;
+      await discardUploadedBlobs(uploadedBlobUrls);
+      return res.status(404).type('text').send('Problem thread not found.');
+    }
+
+    const result = await transaction.execute({
       sql: `
         INSERT INTO comments
           (author_id, thread_id, body_markdown, is_anonymous, anon_alias)
@@ -255,8 +356,24 @@ async function createComment(req, res, next) {
         isAnonymous ? createAnonymousAlias() : null
       ]
     });
+    const commentId = Number(result.lastInsertRowid);
+    for (const image of images) {
+      await transaction.execute({
+        sql: `
+          INSERT INTO attachments (uploader_id, comment_id, blob_url, content_type)
+          VALUES (?, ?, ?, ?)
+        `,
+        args: [req.session.user.id, commentId, image.url, image.contentType]
+      });
+    }
+    await transaction.commit();
+    transaction = null;
     return res.redirect(303, `/forum/${threadId}`);
   } catch (error) {
+    if (transaction) {
+      await transaction.rollback();
+    }
+    await discardUploadedBlobs(uploadedBlobUrls);
     return next(error);
   }
 }
@@ -323,6 +440,142 @@ async function markVerifiedSolution(req, res, next) {
   }
 }
 
+// Delete a thread only for its owner or a persisted administrator/panel moderator.
+async function deleteThread(req, res, next) {
+  const threadId = readRouteId(req, res, 'id');
+  if (threadId === null) {
+    return;
+  }
+
+  let transaction;
+  let blobUrls = [];
+  try {
+    const db = getDatabase(req);
+    transaction = await db.transaction('write');
+    const threadResult = await transaction.execute({
+      sql: 'SELECT author_id FROM threads WHERE id = ?',
+      args: [threadId]
+    });
+    const thread = threadResult.rows[0];
+    if (!thread) {
+      await transaction.rollback();
+      return res.status(404).type('text').send('Problem thread not found.');
+    }
+
+    const account = await getAccountPermissions(transaction, req.session.user.id);
+    if (!canDeleteOwnedContent(account, thread.author_id, req.session.user.id)) {
+      await transaction.rollback();
+      return res.status(403).type('text').send('You may delete only your own thread.');
+    }
+
+    const attachmentResult = await transaction.execute({
+      sql: `
+        SELECT blob_url
+        FROM attachments
+        WHERE thread_id = ?
+           OR comment_id IN (SELECT id FROM comments WHERE thread_id = ?)
+      `,
+      args: [threadId, threadId]
+    });
+    blobUrls = attachmentResult.rows.map((attachment) => attachment.blob_url);
+    await transaction.execute({
+      sql: `
+        DELETE FROM attachments
+        WHERE thread_id = ?
+           OR comment_id IN (SELECT id FROM comments WHERE thread_id = ?)
+      `,
+      args: [threadId, threadId]
+    });
+    await transaction.execute({
+      sql: 'DELETE FROM comments WHERE thread_id = ?',
+      args: [threadId]
+    });
+    const result = await transaction.execute({
+      sql: 'DELETE FROM threads WHERE id = ?',
+      args: [threadId]
+    });
+    if (Number(result.rowsAffected) !== 1) {
+      throw new Error(`Problem thread ${threadId} could not be deleted.`);
+    }
+    await transaction.commit();
+    transaction = null;
+    await removeStoredBlobs(blobUrls);
+    return res.redirect(303, '/forum');
+  } catch (error) {
+    if (transaction) {
+      await transaction.rollback();
+    }
+    return next(error);
+  }
+}
+
+// Delete a reply only for its author or a persisted administrator/panel moderator.
+async function deleteComment(req, res, next) {
+  const threadId = readRouteId(req, res, 'id');
+  if (threadId === null) {
+    return;
+  }
+  const commentId = readRouteId(req, res, 'commentId');
+  if (commentId === null) {
+    return;
+  }
+
+  let transaction;
+  let blobUrls = [];
+  try {
+    const db = getDatabase(req);
+    transaction = await db.transaction('write');
+    const commentResult = await transaction.execute({
+      sql: `
+        SELECT author_id, is_verified_solution
+        FROM comments
+        WHERE id = ? AND thread_id = ?
+      `,
+      args: [commentId, threadId]
+    });
+    const comment = commentResult.rows[0];
+    if (!comment) {
+      await transaction.rollback();
+      return res.status(404).type('text').send('That reply does not belong to this thread.');
+    }
+
+    const account = await getAccountPermissions(transaction, req.session.user.id);
+    if (!canDeleteOwnedContent(account, comment.author_id, req.session.user.id)) {
+      await transaction.rollback();
+      return res.status(403).type('text').send('You may delete only your own reply.');
+    }
+
+    const attachmentResult = await transaction.execute({
+      sql: 'SELECT blob_url FROM attachments WHERE comment_id = ?',
+      args: [commentId]
+    });
+    blobUrls = attachmentResult.rows.map((attachment) => attachment.blob_url);
+    await transaction.execute({
+      sql: 'DELETE FROM attachments WHERE comment_id = ?',
+      args: [commentId]
+    });
+    if (Number(comment.is_verified_solution) === 1) {
+      await transaction.execute({
+        sql: 'UPDATE threads SET is_solved = 0 WHERE id = ?',
+        args: [threadId]
+      });
+    }
+    await transaction.execute({
+      sql: 'DELETE FROM comments WHERE id = ? AND thread_id = ?',
+      args: [commentId, threadId]
+    });
+    await transaction.commit();
+    transaction = null;
+    await removeStoredBlobs(blobUrls);
+    return res.redirect(303, `/forum/${threadId}`);
+  } catch (error) {
+    if (transaction) {
+      await transaction.rollback();
+    }
+    return next(error);
+  }
+}
+
 // Export the route handlers and auth guard for the forum router.
 module.exports = {
   requireAuthenticatedUser,
@@ -330,5 +583,7 @@ module.exports = {
   createThread,
   showThread,
   createComment,
-  markVerifiedSolution
+  markVerifiedSolution,
+  deleteThread,
+  deleteComment
 };

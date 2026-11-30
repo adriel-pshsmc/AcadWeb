@@ -33,6 +33,24 @@
 
           <%# Escaped text preserves user content while KaTeX renders math delimiters in its text nodes. %>
           <div class="thread-body thread-question-body"><%= thread.body_markdown %></div>
+          <% if (thread.attachments.length > 0) { %>
+            <div class="attachment-gallery" aria-label="Thread images">
+              <% thread.attachments.forEach(function (attachment) { %>
+                <img src="<%= attachment.blob_url %>"
+                     alt="Image attached to <%= thread.title %>"
+                     loading="lazy">
+              <% }); %>
+            </div>
+          <% } %>
+          <% if (canDeleteThread) { %>
+            <form class="thread-delete-form"
+                  action="/forum/<%= thread.id %>/delete"
+                  method="post">
+              <button class="button is-small is-danger is-light" type="submit">
+                Delete thread and replies
+              </button>
+            </form>
+          <% } %>
         </article>
 
         <%# Replies remain attached to the standalone thread; the author controls the accepted solution. %>
@@ -65,6 +83,15 @@
 
                 <%# KaTeX can render inline $...$ and display $$...$$ while HTML remains escaped. %>
                 <div class="thread-body thread-comment-body"><%= comment.body_markdown %></div>
+                <% if (comment.attachments.length > 0) { %>
+                  <div class="attachment-gallery" aria-label="Reply images">
+                    <% comment.attachments.forEach(function (attachment) { %>
+                      <img src="<%= attachment.blob_url %>"
+                           alt="Image attached to a reply"
+                           loading="lazy">
+                    <% }); %>
+                  </div>
+                <% } %>
 
                 <% if (canMarkSolutions && !comment.is_verified_solution) { %>
                   <%# This action is rendered only for the thread author; the controller rechecks ownership. %>
@@ -73,15 +100,27 @@
                     <button class="button is-small is-light" type="submit">Mark as verified solution</button>
                   </form>
                 <% } %>
+                <% if (comment.canDelete) { %>
+                  <form class="thread-delete-form"
+                        action="/forum/<%= thread.id %>/comments/<%= comment.id %>/delete"
+                        method="post">
+                    <button class="button is-small is-danger is-light" type="submit">
+                      Delete reply
+                    </button>
+                  </form>
+                <% } %>
               </article>
             <% }); %>
           </div>
         </section>
 
-        <%# Signed-in scholars may add a text-only reply with optional public anonymity. %>
+        <%# Signed-in scholars may add a reply with optional images and public anonymity. %>
         <section class="thread-reply-section" aria-labelledby="reply-title">
           <% if (currentUser) { %>
-            <form class="empire-card thread-reply-form" action="/forum/<%= thread.id %>/comments" method="post">
+            <form class="empire-card thread-reply-form"
+                  action="/forum/<%= thread.id %>/comments"
+                  method="post"
+                  enctype="multipart/form-data">
               <h2 class="empire-card__heading" id="reply-title">Add to the discussion</h2>
               <div class="field">
                 <label class="label" for="comment-body">Your reply</label>
@@ -91,6 +130,17 @@
                             placeholder="Share a hint, full solution, or follow-up. LaTeX: $...$ or $$...$$"></textarea>
                 </div>
                 <p class="help">Use <code>$...$</code> inline or <code>$$...$$</code> for display math.</p>
+              </div>
+
+              <div class="field">
+                <label class="label" for="comment-images">Photos (optional)</label>
+                <input class="input"
+                       id="comment-images"
+                       type="file"
+                       name="image_files"
+                       accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                       multiple>
+                <p class="help">JPEG, PNG, or WebP. Maximum 64 images and 4 MB combined.</p>
               </div>
 
               <%# Anonymous replies retain author_id privately for ownership and moderation. %>

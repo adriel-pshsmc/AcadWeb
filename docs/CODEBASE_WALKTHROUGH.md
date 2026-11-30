@@ -34,7 +34,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - The taxonomy contains no user identity data and performs no anonymity masking. Public attribution masking remains the responsibility of the relevant output/controller layer.
 - Publication points are part of the canonical category metadata; accreditation is required only for the larger bonus.
 
-## Prompt 1.2 — Database Schema and Seed Data
+## Prompt 1.2 — Database Schema and Production Catalogs
 
 ### `db/init.js`
 
@@ -42,40 +42,40 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Constant / function / schema |
 |---|---|
-| 1–23 | Dotenv initialization, libSQL client and runtime imports, taxonomy imports, and local fallback path |
-| 25–163 | `SCHEMA_STATEMENTS` — table definitions for users, papers, reviews, evaluations, forum, ladders, and badges |
-| 165–335 | `createSeedStatements(db)` — parameterized async SQL operations using `db.execute({ sql, args })` |
-| 337–589 | Sample scholar, title, badge, paper, review, evaluation, thread, comment, and badge-award data |
-| 591–599 | `requireUserId(statements, username)` — asynchronously resolves a sample user or throws |
-| 601–609 | `requirePaperId(paperIds, paperKey)` — resolves a seeded paper from its stable key or throws |
-| 611–630 | `validateSeedTaxonomy()` — checks sample disciplines and categories against `config/taxonomy.js` |
-| 632–757 | `seedDatabase(db)` — asynchronously inserts demo records in foreign-key dependency order |
-| 759–840 | `recalculateAllUserStandings(db)` — derives maker/proofreader totals and titles from publication and accreditation states |
-| 842–851 | `createLocalClient(databasePath)` — creates an isolated libSQL client for a file or in-memory database |
-| 853–864 | `getDefaultDatabaseTarget()` — reports Turso when real credentials are configured, otherwise the local archive path |
-| 866–909 | `initializeDatabase(databasePath)` — enables and verifies foreign keys, then creates, seeds, recalculates, and checks within a write transaction |
-| 912–928 | `runInitializer()` — executes the CLI workflow, reports errors, and closes the shared client |
-| 930–932 | `module.exports` — exports `initializeDatabase` for setup scripts and isolated tests |
+| 1–15 | Dotenv initialization, libSQL client imports, local fallback path, and point constants |
+| 18–156 | `SCHEMA_STATEMENTS` — table definitions for users, papers, reviews, evaluations, forum, ladders, and badges |
+| 158–189 | `TITLE_CATALOG`, `BADGE_CATALOG`, and `seedCatalogs(db)` — idempotently initialize application catalogs |
+| 191–262 | `recalculateAllUserStandings(db)` — derives existing maker/proofreader totals and titles from source records |
+| 264–276 | `createLocalClient(databasePath)` — creates an isolated libSQL client for a file or in-memory database |
+| 278–288 | `getDefaultDatabaseTarget()` — selects configured Turso or the local archive path |
+| 291–331 | `initializeDatabase(databasePath)` — creates schema/catalogs and recalculates standings in a checked write transaction |
+| 335–348 | `runInitializer()` — executes the CLI workflow, reports errors, and closes the shared client |
+| 353–356 | `module.exports` — exports `initializeDatabase` for setup scripts and isolated tests |
 
 #### Purpose & Data Flow
 
 - Running `npm run init-db` loads `.env` and initializes Turso when both non-placeholder cloud credentials are configured; otherwise it initializes the local `db/archive.db`. Importing the module does not initialize a database as a side effect. Tests and setup scripts may pass a separate file path or `:memory:` to `initializeDatabase`.
-- `initializeDatabase` enables and verifies SQLite foreign-key enforcement before opening a write transaction. It creates tables if absent, inserts repeat-safe sample rows, recalculates all user standings, checks foreign-key integrity, and commits atomically; failures roll the transaction back and are reported by the CLI with a non-zero exit status.
-- `createSeedStatements` uses parameterized asynchronous `db.execute({ sql, args })` calls. Seed values are passed as arguments; no seed data is interpolated into SQL.
-- Seed user and badge inserts are repeat-safe. Seed papers, threads, and comments are checked by stable author/title or body/target combinations; unique constraints protect reviews, evaluations, titles, and badge awards.
-- `seedDatabase` inserts parent rows before dependent rows, resolves actual database IDs by unique usernames/titles, and throws explicitly if a required seed row cannot be resolved. `recalculateAllUserStandings` awards 2 points for each published paper plus its accreditation bonus when applicable, awards two proofreader points for each verified helpful review, and selects the highest matching title from `titles_catalog`.
-- `validateSeedTaxonomy` prevents sample paper disciplines/categories from drifting away from `config/taxonomy.js`.
-- The sample users have `NULL` password hashes and are not usable as login accounts. Accredited sample papers have positive community feedback and qualifying panel scores; unaccredited and revision-requested examples remain public.
-- Seeded committee/training-group affiliations remain account data; they are not used as platform branding.
+- `initializeDatabase` enables and verifies SQLite foreign-key enforcement before opening a write transaction. It creates missing tables, upserts only the title and badge catalogs, recalculates standings for accounts that already exist, checks foreign-key integrity, and commits atomically. It does not create demo users, papers, reviews, threads, comments, panel evaluations, or badge awards.
+- Re-running initialization preserves existing accounts and community content; it is not a data-reset operation. Use the separate guarded reset command only when deliberately clearing all account and archive data.
+- `seedCatalogs` uses parameterized asynchronous `db.execute({ sql, args })` calls. The title and badge catalogs are application configuration; user accounts, `user_badges`, and all content tables start empty on a new database.
+- `recalculateAllUserStandings` derives maker points from published papers and accreditation, proofreader points from verified helpful reviews, and selects the highest matching title from `titles_catalog`. With no accounts or contributions, no standing rows are created.
 
 #### Governance/Guardrail Verification
 
-- `PRAGMA foreign_keys = ON` is set and verified before schema/seed work; user, paper, review, panel, thread, comment, title, and badge relations use foreign keys. A final `PRAGMA foreign_key_check` runs before commit.
-- Database reads and writes in the seed pipeline use parameterized libSQL `execute` calls; no request-provided values are accepted by this initializer.
+- `PRAGMA foreign_keys = ON` is set and verified before schema/catalog work; user, paper, review, panel, thread, comment, title, and badge relations use foreign keys. A final `PRAGMA foreign_key_check` runs before commit.
+- Database reads and writes use parameterized libSQL `execute` calls; no request-provided values are accepted by this initializer.
 - Table checks constrain role, track, category, verdict, status, point ranges, rubric ranges, boolean flags, and valid comment target shape.
-- Sample author, reviewer, panelist, and comment identities are stored privately by foreign-key ID. Anonymous sample rows carry a public alias; public masking remains a responsibility of controllers/views and is not implemented by database initialization.
-- The seed data does not implement manual request validation, peer-review status transitions, or accreditation decisions. Those remain application/controller responsibilities. Runtime controllers and the points engine use asynchronous libSQL; uploads use Vercel Blob with local `/uploads/` fallback for legacy records.
-- Initialization recomputes all user standings after inserting sample papers, verified helpful reviews, and the title catalog; maker points derive from publication plus accreditation, and proofreader points derive only from verified helpful reviews.
+- Initialization does not create users or community records. Manual request validation, peer-review status transitions, and accreditation decisions remain application/controller responsibilities.
+- Runtime controllers and the points engine use asynchronous libSQL; uploads use Vercel Blob with local `/uploads/` fallback for legacy records.
+
+### `db/reset.js`
+
+#### Purpose & Safety
+
+- `npm run reset-db -- --local --confirm` clears all user accounts, papers, peer reviews, panel evaluations, forum threads, comments, attachments, and user badge awards from the local `db/archive.db`.
+- `npm run reset-db -- --turso --confirm-turso <configured-database-host>` targets Turso only when the typed host exactly matches `TURSO_DATABASE_URL` and both non-placeholder cloud credentials are present.
+- Both reset modes require explicit confirmation. The reset is transactional, validates required tables and foreign keys, and preserves the schema plus `titles_catalog` and `badges`. Blob objects are not enumerated or deleted by the reset command.
+- Importing the reset module performs no database operations. The reset command was not run as part of this change; take a backup and verify the target before using it.
 
 ## Prompt 1.3 — Server Bootstrap and Manual Validation
 
@@ -83,7 +83,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Line Range & Signature
 
-| Lines | Function / signature |
+| Function | Responsibility |
 |---|---|
 | 1–8 | Imports canonical academic, Olympiad, and material-category taxonomy |
 | 11–27 | `normalizeAnonymousFlag(body, errors)` — normalizes supported checkbox values |
@@ -151,7 +151,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Governance/Guardrail Verification
 
-- Local startup fails explicitly if `db/archive.db` is absent; the initializer enables foreign-key enforcement and verifies foreign-key integrity before committing schema/seed changes.
+- Local startup fails explicitly if `db/archive.db` is absent; the initializer enables foreign-key enforcement and verifies foreign-key integrity before committing schema/catalog changes.
 - The local listener is guarded by `require.main === module`; Vercel receives the unstarted Express app through `module.exports`.
 - `dotenv` loads local `.env` values before runtime dependencies are initialized; Vercel-provided environment variables remain available through `process.env`.
 - A configured production `SESSION_SECRET` must be at least 32 characters. If unset, the app generates an ephemeral process-only secret and logs a warning; deployments should configure a stable secret.
@@ -166,7 +166,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | File and lines | Purpose |
 |---|---|
-| `package.json` 1–21 | Defines `npm run dev`, `npm run init-db`, cloud adapter dependencies, and a patched transitive Zod version |
+| `package.json` 1–22 | Defines `npm run dev`, `npm run init-db`, `npm run reset-db`, cloud adapter dependencies, and a patched transitive Zod version |
 | `package-lock.json` 1–1712 | Pins the resolved npm dependency tree for repeatable installation; no functions |
 | `.gitignore` 1–8 | Excludes installed dependencies, local environment files, the mutable archive, and SQLite sidecars |
 | `.env.example` 1–5 | Safe-to-commit local environment template with placeholder values |
@@ -178,6 +178,8 @@ This file defines constants only; it has no functions, request inputs, database 
 - `dotenv` reads `.env` for local runs. `.env.example` documents the five required variable names and placeholder values; replace placeholders locally only.
 - `npm run dev` starts `app.js`, which listens on `PORT` or defaults to port `3001`.
 - `npm run init-db` runs the async libSQL initializer. It selects Turso when both non-placeholder cloud credentials are configured and otherwise creates/updates the local `db/archive.db`.
+- `npm run init-db` creates catalogs only; it does not seed accounts or sample activity and does not delete existing records.
+- `npm run reset-db` requires a target and confirmation flag. Local resets use the local archive only; Turso resets require explicitly naming the confirmed database host. Both modes delete all accounts and user-generated records while preserving catalogs.
 - `.env`, `.env.local`, `/db/archive.db`, and its `-wal`/`-shm`/journal sidecars are ignored; `.env.example` remains available to copy when setting up a new environment.
 - `node_modules/` is generated from those manifests and is not source-controlled.
 
@@ -471,17 +473,16 @@ This file defines constants only; it has no functions, request inputs, database 
 
 ### `routes/papers.js`
 
-#### Line Range & Signature
+#### Key Routes and Middleware
 
-| Lines | Route / middleware block |
+| Route / middleware | Responsibility |
 |---|---|
-| 1–12 | Imports Multer, manual validators, and paper controller |
-| 14–44 | Allowed document/media/thumbnail MIME-extension pairs and 4 MiB request cap |
-| 47–69 | `multer.memoryStorage()` and field, size, count, and type limits |
-| 72–104 | `acceptPaperFiles(req, res, next)` — accepts known fields, enforces aggregate size, and reports upload errors |
-| 107–115 | `requireAuthenticatedUser(req, res, next)` — requires an integer user id in the session |
-| 118–141 | GET `/compose`, POST `/papers`, GET `/papers/:id`, peer-review POST, and revision POST |
-| 143 | Router export |
+| Upload policies | Allowlisted document/media/thumbnail/gallery MIME-extension pairs; 4 MiB aggregate file cap |
+| `multer.memoryStorage()` | Field, size, part, and count limits; gallery accepts up to 64 images |
+| `acceptPaperFiles` | Accepts known fields, enforces aggregate size, and reports upload errors |
+| `requireAuthenticatedUser` | Requires an integer user id in the session |
+| Routes | GET `/compose`, POST `/papers`, GET `/papers/:id`, peer-review POST, and revision POST |
+| `module.exports` | Exports the router |
 
 #### Purpose & Data Flow
 
@@ -499,30 +500,22 @@ This file defines constants only; it has no functions, request inputs, database 
 
 ### `controllers/paperController.js`
 
-#### Line Range & Signature
+#### Key Functions
 
-| Lines | Function / signature |
+| Function | Responsibility |
 |---|---|
-| 1–11 | Crypto, path, Vercel Blob, standing-engine, and anonymity imports |
-| 14–22 | `discardUploadedBlobs(blobUrls)` — removes new Blob objects after a failed save |
-| 25–46 | `removeStoredBlob(blobUrl)` — deletes replaced URLs only from the public Vercel Blob host |
-| 49–55 | `getDatabase(req)` — resolves the shared async libSQL connection |
-| 58–65 | `readPaperId(req, res)` — validates route IDs |
-| 68–89 | `getUploadReference(req, fieldName, directory, uploadedBlobUrls)` — uploads a memory buffer with `put()` and returns its public URL |
-| 92–94 | `hasUploadedFile(req, fieldName)` — detects buffers before upload |
-| 97–108 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
-| 111–113 | `showCompose(req, res)` — renders the deposit form |
-| 116–176 | `createPaper(req, res, next)` — uploads buffers, saves Blob URLs, publishes the paper, and awards publication points |
-| 179–285 | `showPaper(req, res, next)` — loads metadata/reviews/evaluations and sanitizes anonymous records before rendering |
-| 288–373 | `submitPeerReview(req, res, next)` — writes one review per user/paper, applies peer thresholds, and recalculates standing inside the write transaction |
-| 376–475 | `revisePaper(req, res, next)` — enforces author/status checks, uploads replacements, updates URLs, and resets review status |
-| 478–485 | Exported controller handlers |
+| `getDatabase`, `readPaperId`, `getUploadReference`, `getUploadedImages` | Resolve the shared database, validate IDs, and map memory uploads to Blob URLs |
+| `createPaper` | Uploads manuscript assets and gallery photos; saves attachment rows and publication points transactionally |
+| `showPaper` | Loads metadata, reviews, evaluations, and paper image attachments; sanitizes anonymous records |
+| `submitPeerReview` | Writes one review per user/paper, applies peer thresholds, and recalculates standing inside a write transaction |
+| `revisePaper` | Enforces author/status checks, uploads replacements and additional images, and resets review status transactionally |
+| `buildCitations`, `hasUploadedFile` | Build public citations and detect optional file fields |
 
 #### Purpose & Data Flow
 
-- Every database operation uses asynchronous parameterized `db.execute({ sql, args })` calls. `put(filename, file.buffer, { access: 'public' })` uploads each supplied document/media/thumbnail; the returned `url` is stored directly in the corresponding paper path column. Deposit inserts `review_status = 'pending_panel'`, publishes immediately, awards 2 maker points, and links `author_id` privately.
+- Every database operation uses asynchronous parameterized `db.execute({ sql, args })` calls. Shared `utils/blobStorage.js` uploads supplied document/media/thumbnail and gallery buffers; returned URLs are stored directly in the corresponding paper path columns or `attachments` rows. Deposit inserts `review_status = 'pending_panel'`, publishes immediately, awards 2 maker points, and links `author_id` privately.
 - Peer-review creation rejects the paper author and duplicate reviewers. A libSQL write transaction counts verdicts and marks `needs_revision` when requests are at least two or exceed positive verdicts.
-- Revisions require the exact original `author_id` and `needs_revision` state. A revised manuscript or document/media file is required; the update increments `revision_count`, clears panel notes, and returns status to `pending_panel`.
+- Revisions require the exact original `author_id` and `needs_revision` state. Revised text, a document/media file, or an image is required; the update increments `revision_count`, adds any new gallery rows in the same transaction, clears panel notes, and returns status to `pending_panel`.
 - Public paper and review queries select `CASE`-masked author labels and omit usernames for anonymous users. `showPaper` computes ownership before passing records through `sanitizePublicAuthor`, so the view receives no private author IDs for anonymous records.
 - Replaced Blob objects are deleted only after new database references are saved; newly created Blob objects are deleted if a later upload or database write fails. Database and Blob failures call `next(error)` and use the central Express error handler.
 
@@ -714,22 +707,17 @@ This file defines constants only; it has no functions, request inputs, database 
 
 ### `controllers/forumController.js`
 
-#### Line Range & Signature
+#### Handler Reference
 
-| Lines | Constant / signature |
+| Function | Responsibility |
 |---|---|
-| 1–11 | Canonical discipline imports, alias/anonymizer helpers, and query placeholders |
-| 14–17 | `escapeLikeTerm(term)` — escapes search wildcard characters |
-| 19–48 | `readForumFilters(req, res)` — validates forum search and canonical discipline |
-| 51–57 | `getDatabase(req)` — resolves the shared asynchronous libSQL connection |
-| 60–66 | `requireAuthenticatedUser(req, res, next)` — guards contributions using the session user |
-| 69–82 | `readRouteId(req, res, fieldName)` — validates positive safe integer route IDs |
-| 85–136 | `showForum(req, res, next)` — asynchronously renders categorized boards and matching threads |
-| 139–162 | `createThread(req, res, next)` — saves validated text-only threads and private authorship |
-| 165–224 | `showThread(req, res, next)` — checks owner permission, then sanitizes anonymous thread/comment records |
-| 227–262 | `createComment(req, res, next)` — saves replies with private authorship and optional anonymity |
-| 265–324 | `markVerifiedSolution(req, res, next)` — transactionally verifies one solution for the thread author |
-| 327–334 | `module.exports` — exports handlers and authentication middleware |
+| `showForum` | Validates search filters and renders categorized boards and matching threads |
+| `createThread(req, res, next)` | Stores a validated thread, optional Blob image attachments, and private authorship |
+| `showThread(req, res, next)` | Loads attachment galleries and deletion permissions, then sanitizes anonymous records |
+| `createComment(req, res, next)` | Stores a reply with optional Blob images, private authorship, and anonymity |
+| `markVerifiedSolution(req, res, next)` | Transactionally verifies one solution for the thread author |
+| `deleteThread` / `deleteComment` | Recheck persisted ownership/admin/panel permissions and remove content transactionally |
+| `requireAuthenticatedUser`, `readRouteId`, `getAccountPermissions` | Validate signed-in identity and fetch persisted permissions |
 
 #### Purpose & Data Flow
 
@@ -744,23 +732,21 @@ This file defines constants only; it has no functions, request inputs, database 
 - Contributions require a valid session user. The thread author alone can mark a verified solution, and the controller repeats ownership checks even though the UI hides the action from other users.
 - Thread and comment targets are validated before database access; discipline values must match the academic or Olympiad taxonomy.
 - Request values are supplied through `args`; async database/transaction errors are forwarded to the central Express error handler.
-- Forum content is standalone and has no upload fields; the existing schema links comments directly to threads without claiming nested-reply support.
+- Forum content is standalone and supports optional image attachments; comments link directly to threads without claiming nested-reply support.
 
 ### `routes/forum.js`
 
-#### Line Range & Signature
+#### Key Routes and Middleware
 
-| Lines | Route / signature |
+| Route / middleware | Responsibility |
 |---|---|
-| 1–7 | Imports Express, manual thread/comment validation, and controller handlers |
-| 9–16 | `GET /` and authenticated, validated `POST /` for the board and thread creation |
-| 17–23 | `GET /:id` and authenticated, validated `POST /:id/comments` |
-| 24–29 | Authenticated `POST /:id/comments/:commentId/verify-solution` |
-| 31 | `module.exports` — exports the router |
+| Current routes | `GET /`, authenticated multipart `POST /`, `GET /:id`, multipart `POST /:id/comments`, verified-solution POST, thread-delete POST, and reply-delete POST |
+| Upload middleware | Memory-only image parsing, JPEG/PNG/WebP allowlist, 4 MiB aggregate cap, 64-image finite count cap |
+| `module.exports` | Exports the router |
 
 #### Purpose & Data Flow
 
-- Public reads are separated from authenticated contribution actions. POST routes pass through the session-user guard and `validateThreadOrComment` before controller writes.
+- Public reads are separated from authenticated contribution actions. Creation POST routes pass through the session-user guard, image parser, and `validateThreadOrComment` before controller writes; deletion handlers independently recheck permissions from persisted rows.
 - The route module contains no SQL; parameterized database work and resource-ownership checks stay in the controller.
 
 #### Governance/Guardrail Verification
@@ -775,14 +761,14 @@ This file defines constants only; it has no functions, request inputs, database 
 | File / lines | Template responsibility |
 |---|---|
 | `views/index.ejs` 1–165 | Search-first archive form, unaccredited filter pill, and mixed paper/thread live stream |
-| `views/forum.ejs` 1–216 | Academic/Olympiad directory grids, authenticated text-only thread form, and searchable thread list |
-| `views/thread-detail.ejs` 1–117 | Standalone problem, discussion replies, anonymity labels, and author-only solution control |
+| `views/forum.ejs` | Academic/Olympiad directory grids, authenticated multipart thread form, and searchable thread list |
+| `views/thread-detail.ejs` | Standalone problem, image galleries, discussion replies, and conditional solution/delete controls |
 
 #### Purpose & Data Flow
 
 - Each page includes the shared head, navbar, and footer partials, preserving the site-wide theme, navigation, KaTeX, and governance legend.
 - The homepage submits search filters through GET and renders one stream containing public paper metadata/thumbnails and open problem threads. Its point label distinguishes publication points from the optional accreditation bonus.
-- The forum template loops over both canonical taxonomies and offers a no-upload problem form only to a signed-in scholar. The detail template shows chronological replies and conditionally renders the solution action based on the controller-provided ownership boolean.
+- The forum template loops over both canonical taxonomies and offers a multipart problem form only to a signed-in scholar. The detail template shows image galleries and conditionally renders solution/delete actions based on controller-computed permissions.
 
 #### Governance/Guardrail Verification
 
@@ -886,7 +872,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 #### Purpose & Data Flow
 
-- Login accepts username or email and queries users with parameterized, case-insensitive libSQL. Invalid credentials receive one generic message; nullable seed-account hashes cannot authenticate.
+- Login accepts username or email and queries users with parameterized, case-insensitive libSQL. Invalid credentials receive one generic message; accounts with null password hashes cannot authenticate, and clean initialization creates no accounts.
 - Registration stores normalized usernames/emails, numeric `batch_year`, optional affiliation, and allow-listed comma-separated `org_tags`. A parameterized insert hard-codes `role = 'scholar'`; submitted role fields are ignored.
 - Each password receives an independent random salt. The stored form is `scrypt$<salt-hex>$<derived-key-hex>`; login validates its shape, derives a same-length key, then uses a constant-time comparison.
 - Successful login and registration regenerate the session ID before adding only `{ id, username, display_name, role }` to `req.session.user`. Logout destroys server-side session state and clears `archive.sid`.
@@ -1098,8 +1084,8 @@ This file defines constants only; it has no functions, request inputs, database 
 
 ## Prompt 7.4 — Vercel Blob Uploads and Native Express Export
 
-- `routes/papers.js` now uses `multer.memoryStorage()` and performs no upload-directory creation or local writes. File formats/MIME types remain allow-listed; individual and aggregate upload sizes are capped at 4 MiB to fit serverless request limits.
-- `paperController.js` uploads each in-memory buffer with `put(..., { access: 'public' })`, saves the returned Blob URL directly in the corresponding paper path column, removes newly created blobs after a failed save, and deletes replaced Blob objects after a successful revision.
+- `routes/papers.js` uses `multer.memoryStorage()` and performs no upload-directory creation or local writes. File formats/MIME types remain allow-listed; individual and aggregate upload sizes are capped at 4 MiB to fit serverless request limits.
+- `paperController.js` uploads each in-memory buffer with `put(..., { access: 'public' })`, saves the returned Blob URL directly in the corresponding paper path column or attachment record, removes newly created blobs after a failed save, and deletes replaced document/media/thumbnail blobs after a successful revision.
 - Paper-detail and homepage media links use HTTPS Blob URLs directly and retain `/uploads/` fallback for legacy local paths.
 - `app.js` starts a listener only for direct local execution and exports the Express app for `@vercel/node`. The real Blob service requires `BLOB_READ_WRITE_TOKEN`; use a configured Vercel Blob store for deployment verification.
 
@@ -1113,6 +1099,31 @@ This section supersedes the earlier panel-approval visibility and points behavio
 - Scholar profiles list all non-anonymous academic and Olympiad deposits, each labeled with its accreditation state. Anonymous deposits remain excluded from public profile lists.
 - `/panel` is an optional accreditation desk for unaccredited published deposits. The new `POST /panel/papers/:id/accreditation` route records panel decisions; the former `/evaluation` endpoint remains as a compatibility alias. Awarding a seal still requires the 4.0/5 rubric threshold and positive peer consensus; recommending revision leaves the work public.
 - Each category preserves its existing maximum maker points (15 / 25 / 10). A public deposit earns 2 points immediately; accreditation adds the balance (13 / 23 / 8). Standing recalculation uses persisted publication and accreditation states, so revoking a seal removes only the accreditation bonus. Profile totals are computed from source rows, so existing accounts display the updated policy without a database migration.
-- `db/init.js` seeds the same schema and state values, and its standing calculation uses the same split-point rule to refresh persisted totals for all users. No destructive Turso migration is required for this transition.
+- `db/init.js` creates the same schema and application catalogs without adding sample accounts or content. Its standing calculation uses the same split-point rule to refresh persisted totals for existing users. No destructive Turso migration is required for this transition.
 - The composer, archive cards, paper detail, profile, panel desk, and shared footer distinguish public availability from the optional accreditation seal. `.status-accredited` and `.status-unaccredited` use the existing contrast-safe success and pending theme tokens.
 - An isolated SQLite integration check passed for immediate publication points, the accreditation bonus and its removal after revision, public-profile visibility, the unaccredited/legacy filters, and an authorized panel accreditation decision.
+
+## Prompt 8.5 — Multi-Image Attachments and Forum Deletion
+
+### Schema and migration
+
+- `db/init.js` creates `attachments` with one Blob URL per image and an exactly-one-owner constraint across `paper_id`, `thread_id`, and `comment_id`. MIME checks allow JPEG, PNG, and WebP; indexes support paper, thread, and reply galleries.
+- Initialization adds `users.is_admin INTEGER NOT NULL DEFAULT 0` to existing user tables when missing. It does not rebuild or change the existing `role` constraint, whose `panel_member` value is also authorized to moderate.
+- `db/reset.js` deletes attachment rows before their owners but does not delete remote Blob objects. Existing schema/data should be backed up before applying initialization to a production database.
+
+### Upload and display flow
+
+- Paper deposit/revision and forum thread/reply forms accept multiple JPEG, PNG, or WebP images. Multer uses memory storage, checks filename extension against MIME type, and enforces a 4 MiB aggregate file cap.
+- Each request accepts at most 64 images as a finite multipart safety ceiling. Paper requests may additionally include one document, one media file, and one thumbnail. This bounded count prevents unbounded serverless buffering even though ordinary image use is not count-limited more narrowly.
+- `utils/blobStorage.js` creates opaque randomized Blob object names, limits concurrent gallery uploads, tracks newly created URLs for compensation, and deletes only URLs on the default public Vercel Blob host.
+- `controllers/paperController.js` inserts image attachment rows in the same write transaction as a paper deposit or revision. `controllers/forumController.js` does likewise for thread/reply creation and returns grouped galleries for the views.
+- Deleting forum content commits attachment/comment/thread row deletion first, then attempts Blob cleanup. A cleanup failure is logged and does not restore already-deleted database content.
+
+### Forum authorization
+
+- `POST /forum/:id/delete` and `POST /forum/:id/comments/:commentId/delete` require an authenticated session and recheck ownership against persisted database rows.
+- A thread or reply author may delete their own content. Persisted `users.is_admin = 1` administrators and `role = 'panel_member'` accounts may moderate any thread or reply; session-supplied role/admin claims are not trusted.
+- Deleting a verified-solution reply also clears the parent thread's solved flag. Deleting a thread removes its replies and all associated attachment records.
+- To provision an administrator, update the existing account's `is_admin` field through a parameterized database statement. New accounts remain non-admin by default.
+
+No live Turso migration was run as part of this implementation. Run `npm run init-db` only after confirming the configured database target and taking any required backup.

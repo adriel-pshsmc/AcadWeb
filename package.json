@@ -1,7 +1,8 @@
 {
   "scripts": {
     "dev": "node app.js",
-    "init-db": "node db/init.js"
+    "init-db": "node db/init.js",
+    "reset-db": "node db/reset.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

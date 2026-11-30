@@ -97,8 +97,17 @@
 
           <% if (feed.length === 0) { %>
             <div class="empire-card home-empty-state">
-              <h3 class="title is-4">No matching activity yet</h3>
-              <p>Try a different search or open the forum to start a standalone problem thread.</p>
+              <% if (search.term || search.discipline || search.filter !== 'all') { %>
+                <h3 class="title is-4">No activity matches these filters</h3>
+                <p><a href="/">Clear the search and filters</a>, or add the first contribution.</p>
+              <% } else { %>
+                <h3 class="title is-4">The archive is ready for its first contribution</h3>
+                <p>No public reviewers or active problem threads have been posted yet.</p>
+              <% } %>
+              <p>
+                <a class="button is-primary" href="/compose">Deposit a reviewer</a>
+                <a class="button is-light" href="/forum">Start a problem thread</a>
+              </p>
             </div>
           <% } %>
 

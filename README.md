@@ -8,7 +8,8 @@ La Codex Agham is an academic and Olympiad reviewer archive with a collaborative
 - Publish manuscripts immediately with optional document, audio/video, and thumbnail uploads.
 - Submit peer reviews and receive optional panel accreditation; every public deposit earns 2 maker points, with the larger category bonus on accreditation.
 - Maker totals remain 15/25/10 by material category: 2 points on publication and 13/23/8 additional points on accreditation.
-- Discuss standalone problems by discipline and mark verified solutions.
+- Discuss standalone problems by discipline, attach photos to threads and replies, and mark verified solutions.
+- Authors can delete their own threads and replies; administrators and panel members can moderate forum content.
 - Use public anonymity while retaining private account ownership and revision rights.
 
 ## Technology
@@ -20,7 +21,7 @@ The application uses Express.js, EJS server-rendered pages, Bulma, vanilla JavaS
 1. Install Node.js and npm.
 2. Install dependencies with `npm install`.
 3. Copy `.env.example` to `.env` and set the values for your environment.
-4. Initialize the database with `npm run init-db`.
+4. Initialize the empty database with `npm run init-db`.
 5. Start the server with `npm run dev`.
 
 The server listens on `PORT`, or port `3001` when `PORT` is unset. The example environment file sets `PORT=3000`.
@@ -33,14 +34,24 @@ The server listens on `PORT`, or port `3001` when `PORT` is unset. The example e
 | `SESSION_SECRET` | Secret used to sign session cookies. Set a stable, long value. |
 | `TURSO_DATABASE_URL` | Turso database URL. |
 | `TURSO_AUTH_TOKEN` | Authentication token paired with the Turso URL. |
-| `BLOB_READ_WRITE_TOKEN` | Authorizes document, media, and thumbnail uploads to Vercel Blob. |
+| `BLOB_READ_WRITE_TOKEN` | Authorizes document, media, thumbnail, and image uploads to Vercel Blob. |
 
-**Database target:** `npm run init-db` initializes the local `db/archive.db` when Turso credentials are unset or left at their example placeholders. If both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are configured, it initializes and seeds that remote Turso database instead. It also refreshes seeded title descriptions and recomputes maker standings for existing users under the publication/accreditation point split; it does not rename or drop schema columns. Confirm the target before running the command.
+**Database target:** `npm run init-db` initializes the local `db/archive.db` when Turso credentials are unset or left at their example placeholders. If both `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` are configured, it initializes that remote Turso database instead. Initialization creates the schema and application title/badge catalogs without creating sample accounts or activity. It preserves existing user data and recalculates existing standings; it does not rename or drop schema columns.
 
-New file uploads use Vercel Blob and require `BLOB_READ_WRITE_TOKEN`. Local uploads are held in memory before they are sent to Blob; they are not persisted to the application filesystem.
+**Destructive reset:** A separate reset command is available and is never run by `npm run init-db`. To clear the local database, run `npm run reset-db -- --local --confirm`. This deletes all user accounts, papers, reviews, panel evaluations, threads, comments, and user badge awards while preserving the schema and catalogs. To target Turso, run `npm run reset-db -- --turso --confirm-turso <configured-database-host>`; the typed host must exactly match `TURSO_DATABASE_URL`. Back up the database and verify the target before either reset.
+
+New file uploads use Vercel Blob and require `BLOB_READ_WRITE_TOKEN`. Local uploads are held in memory before they are sent to Blob; they are not persisted to the application filesystem. Paper, thread, and reply images accept JPEG, PNG, or WebP, with a combined 4 MiB upload cap and a finite limit of 64 images per submission to keep serverless multipart handling bounded.
+
+The `users.is_admin` flag is additive and defaults to `0`. To provision an administrator, run a prepared update against the intended database after the account exists, for example:
+
+```sql
+UPDATE users SET is_admin = 1 WHERE username = ?;
+```
+
+Only panel-member accounts or accounts with `is_admin = 1` can moderate other scholars' forum posts. Authors can always delete their own threads and replies.
 
 ## Vercel deployment
 
 Configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SESSION_SECRET`, and `BLOB_READ_WRITE_TOKEN` in the Vercel project environment. `vercel.json` routes requests to the exported Express app and bundles the EJS views and public assets. Use a stable session secret and a shared session store for production sessions.
 
-The sample seed records retain their academic and training-group context; branding is supplied by the application and does not change account fields or database columns.
+New databases open with no student or committee accounts and no repository/forum activity. Scholars and committee members must be real accounts created through the application's normal account-management workflow.

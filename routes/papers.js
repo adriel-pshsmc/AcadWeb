@@ -40,6 +40,15 @@ const uploadPolicies = {
       '.png': ['image/png'],
       '.webp': ['image/webp']
     }
+  },
+  image_files: {
+    directory: 'paper-images',
+    types: {
+      '.jpg': ['image/jpeg'],
+      '.jpeg': ['image/jpeg'],
+      '.png': ['image/png'],
+      '.webp': ['image/webp']
+    }
   }
 };
 
@@ -48,9 +57,9 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: MAX_UPLOAD_BYTES,
-    files: 3,
+    files: 67,
     fields: 20,
-    parts: 24
+    parts: 88
   },
   fileFilter(req, file, callback) {
     const policy = uploadPolicies[file.fieldname];
@@ -73,7 +82,8 @@ function acceptPaperFiles(req, res, next) {
   upload.fields([
     { name: 'document_file', maxCount: 1 },
     { name: 'media_file', maxCount: 1 },
-    { name: 'thumbnail_file', maxCount: 1 }
+    { name: 'thumbnail_file', maxCount: 1 },
+    { name: 'image_files', maxCount: 64 }
   ])(req, res, function (error) {
     if (!error) {
       const totalBytes = Object.values(req.files || {}).flat()
@@ -87,10 +97,14 @@ function acceptPaperFiles(req, res, next) {
     }
 
     if (error instanceof multer.MulterError) {
-      const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+      const imageCountLimit = error.code === 'LIMIT_FILE_COUNT' ||
+        (error.code === 'LIMIT_UNEXPECTED_FILE' && error.field === 'image_files');
+      const status = error.code === 'LIMIT_FILE_SIZE' || imageCountLimit ? 413 : 400;
       const message = error.code === 'LIMIT_FILE_SIZE'
         ? 'Each uploaded file must be 4 MB or smaller.'
-        : 'The upload contains an invalid or unexpected file field.';
+        : imageCountLimit
+          ? 'Attach no more than 64 images to one deposit or revision.'
+          : 'The upload contains an invalid or unexpected file field.';
       res.status(status).json({ error: message });
       return;
     }

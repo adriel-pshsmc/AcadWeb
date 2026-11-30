@@ -1,49 +1,15 @@
 'use strict';
 
-// Generate opaque Blob object names without trusting client filenames.
-const crypto = require('node:crypto');
-const path = require('node:path');
-const { del, put } = require('@vercel/blob');
-
 // Keep persisted standing synchronized when peer consensus changes accreditation.
 const { recalculateUserStanding } = require('../utils/pointsEngine');
 const { createAnonymousAlias } = require('../utils/anonymous');
 const { sanitizePublicAuthor } = require('../utils/anonymizer');
-
-// Delete newly-created Blob objects when a later upload or database write fails.
-async function discardUploadedBlobs(blobUrls) {
-  for (const blobUrl of blobUrls) {
-    try {
-      await del(blobUrl);
-    } catch (error) {
-      console.error('Could not remove an unreferenced Blob upload.', error);
-    }
-  }
-}
-
-// Remove only URLs from the default public Vercel Blob host after replacement.
-async function removeStoredBlob(blobUrl) {
-  if (typeof blobUrl !== 'string') {
-    return;
-  }
-
-  let url;
-  try {
-    url = new URL(blobUrl);
-  } catch {
-    return;
-  }
-  if (url.protocol !== 'https:' ||
-      !url.hostname.endsWith('.public.blob.vercel-storage.com')) {
-    return;
-  }
-
-  try {
-    await del(blobUrl);
-  } catch (error) {
-    console.error('Could not remove a replaced Blob upload.', error);
-  }
-}
+const {
+  uploadBlobFile,
+  uploadBlobFiles,
+  discardUploadedBlobs,
+  removeStoredBlob
+} = require('../utils/blobStorage');
 
 // Read the shared asynchronous libSQL connection supplied by app.js.
 function getDatabase(req) {
@@ -75,22 +41,22 @@ async function getUploadReference(req, fieldName, directory, uploadedBlobUrls) {
   if (!Buffer.isBuffer(file.buffer)) {
     throw new Error(`The ${fieldName} upload is missing its in-memory file buffer.`);
   }
-  const extension = path.extname(file.originalname).toLowerCase();
-  const blob = await put(
-    `${directory}/${crypto.randomUUID()}${extension}`,
-    file.buffer,
-    { access: 'public', contentType: file.mimetype }
-  );
-  uploadedBlobUrls.push(blob.url);
+  const uploaded = await uploadBlobFile(file, directory, uploadedBlobUrls);
   return {
-    path: blob.url,
-    type: file.mimetype
+    path: uploaded.url,
+    type: uploaded.contentType
   };
 }
 
 // Check upload presence without sending buffers to Blob before validation.
 function hasUploadedFile(req, fieldName) {
   return Boolean(req.files && req.files[fieldName] && req.files[fieldName].length > 0);
+}
+
+function getUploadedImages(req) {
+  return req.files && Array.isArray(req.files.image_files)
+    ? req.files.image_files
+    : [];
 }
 
 // Build plain-text citation data using only public author attribution.
@@ -117,9 +83,11 @@ async function createPaper(req, res, next) {
   const bodyMarkdown = typeof req.body.body_markdown === 'string'
     ? req.body.body_markdown.trim()
     : '';
+  const imageFiles = getUploadedImages(req);
   const hasContent = bodyMarkdown !== '' ||
     hasUploadedFile(req, 'document_file') ||
-    hasUploadedFile(req, 'media_file');
+    hasUploadedFile(req, 'media_file') ||
+    imageFiles.length > 0;
 
   if (!hasContent) {
     return res.status(400).type('text').send('Add manuscript text, a document, or media before submitting.');
@@ -142,6 +110,7 @@ async function createPaper(req, res, next) {
       'thumbnails',
       uploadedBlobUrls
     );
+    const images = await uploadBlobFiles(imageFiles, 'paper-images', uploadedBlobUrls);
     const db = getDatabase(req);
     transaction = await db.transaction('write');
     const result = await transaction.execute({
@@ -169,6 +138,15 @@ async function createPaper(req, res, next) {
         isAnonymous ? createAnonymousAlias() : null
       ]
     });
+    for (const image of images) {
+      await transaction.execute({
+        sql: `
+          INSERT INTO attachments (uploader_id, paper_id, blob_url, content_type)
+          VALUES (?, ?, ?, ?)
+        `,
+        args: [req.session.user.id, Number(result.lastInsertRowid), image.url, image.contentType]
+      });
+    }
 
     await recalculateUserStanding(db, Number(req.session.user.id), transaction);
     await transaction.commit();
@@ -214,7 +192,13 @@ async function showPaper(req, res, next) {
 
     const user = req.session.user || null;
     const isAuthor = Boolean(user && Number(user.id) === Number(paper.author_id));
-    const [reviewResult, countResult, evaluationResult, reviewedResult] = await Promise.all([
+    const [
+      reviewResult,
+      countResult,
+      evaluationResult,
+      attachmentResult,
+      reviewedResult
+    ] = await Promise.all([
       db.execute({
         sql: `
           SELECT review.id, review.verdict, review.rubric_accuracy,
@@ -256,6 +240,15 @@ async function showPaper(req, res, next) {
         `,
         args: [paperId]
       }),
+      db.execute({
+        sql: `
+          SELECT id, blob_url, content_type, created_at
+          FROM attachments
+          WHERE paper_id = ?
+          ORDER BY id ASC
+        `,
+        args: [paperId]
+      }),
       user
         ? db.execute({
           sql: 'SELECT 1 FROM peer_reviews WHERE paper_id = ? AND reviewer_id = ?',
@@ -277,6 +270,7 @@ async function showPaper(req, res, next) {
 
     return res.render('paper-detail', {
       paper: publicPaper,
+      paperAttachments: attachmentResult.rows,
       peerReviews: reviewResult.rows.map(sanitizePublicAuthor),
       panelEvaluations: evaluationResult.rows,
       peerCounts,
@@ -388,6 +382,7 @@ async function revisePaper(req, res, next) {
   }
 
   const uploadedBlobUrls = [];
+  let transaction;
   try {
     const db = getDatabase(req);
     const paperResult = await db.execute({
@@ -410,11 +405,13 @@ async function revisePaper(req, res, next) {
     const bodyMarkdown = typeof req.body.body_markdown === 'string'
       ? req.body.body_markdown.trim()
       : '';
+    const imageFiles = getUploadedImages(req);
 
     if (bodyMarkdown === '' &&
         !hasUploadedFile(req, 'document_file') &&
-        !hasUploadedFile(req, 'media_file')) {
-      return res.status(400).type('text').send('Add revised manuscript text, a document, or media.');
+        !hasUploadedFile(req, 'media_file') &&
+        imageFiles.length === 0) {
+      return res.status(400).type('text').send('Add revised text, a document, media, or photos.');
     }
 
     const document = await getUploadReference(
@@ -430,6 +427,7 @@ async function revisePaper(req, res, next) {
       'thumbnails',
       uploadedBlobUrls
     );
+    const images = await uploadBlobFiles(imageFiles, 'paper-images', uploadedBlobUrls);
     const replacedBlobUrls = [];
     if (document.path && paper.file_path) {
       replacedBlobUrls.push(paper.file_path);
@@ -441,7 +439,8 @@ async function revisePaper(req, res, next) {
       replacedBlobUrls.push(paper.thumbnail_path);
     }
 
-    const result = await db.execute({
+    transaction = await db.transaction('write');
+    const result = await transaction.execute({
       sql: `
         UPDATE papers
         SET body_markdown = COALESCE(?, body_markdown),
@@ -470,13 +469,30 @@ async function revisePaper(req, res, next) {
     });
 
     if (Number(result.rowsAffected) !== 1) {
+      await transaction.rollback();
+      transaction = null;
       await discardUploadedBlobs(uploadedBlobUrls);
       return res.status(409).type('text').send('The paper changed before the revision could be saved.');
     }
 
+    for (const image of images) {
+      await transaction.execute({
+        sql: `
+          INSERT INTO attachments (uploader_id, paper_id, blob_url, content_type)
+          VALUES (?, ?, ?, ?)
+        `,
+        args: [req.session.user.id, paperId, image.url, image.contentType]
+      });
+    }
+
+    await transaction.commit();
+    transaction = null;
     await Promise.all(replacedBlobUrls.map(removeStoredBlob));
     return res.redirect(303, `/papers/${paperId}`);
   } catch (error) {
+    if (transaction) {
+      await transaction.rollback();
+    }
     await discardUploadedBlobs(uploadedBlobUrls);
     return next(error);
   }

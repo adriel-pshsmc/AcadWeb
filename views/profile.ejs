@@ -88,6 +88,9 @@
               </h2>
               <% if (academicPapers.length === 0) { %>
                 <p>No public academic deposits yet.</p>
+                <% if (isOwner) { %>
+                  <p><a href="/compose">Deposit your first academic reviewer.</a></p>
+                <% } %>
               <% } else { %>
                 <ul class="scholar-publication-list">
                   <% academicPapers.forEach(function (paper) { %>
@@ -115,6 +118,9 @@
               </h2>
               <% if (olympiadPapers.length === 0) { %>
                 <p>No public Olympiad deposits yet.</p>
+                <% if (isOwner) { %>
+                  <p><a href="/compose">Deposit your first Olympiad reviewer.</a></p>
+                <% } %>
               <% } else { %>
                 <ul class="scholar-publication-list">
                   <% olympiadPapers.forEach(function (paper) { %>

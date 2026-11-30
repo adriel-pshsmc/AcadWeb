@@ -151,10 +151,10 @@
           </div>
         </section>
 
-        <%# Multer maps these stable names to separate document, media, and thumbnail destinations. %>
+        <%# Multer keeps each file field explicit and sends optional image galleries to Blob. %>
         <section class="compose-upload empire-card" data-print-hide aria-labelledby="upload-files-title">
           <h2 id="upload-files-title" class="empire-card__heading">Files and attribution</h2>
-          <p class="help">Each uploaded file must be 250 MB or smaller.</p>
+          <p class="help">All uploaded files together must be 4 MB or smaller.</p>
           <div class="columns is-multiline">
             <div class="column is-12-mobile is-4-tablet">
               <label class="label" for="document-file">Document</label>
@@ -165,6 +165,17 @@
                      accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain"
                      data-file-status>
               <p class="help" data-file-status-text="document-file">PDF, DOCX, Markdown, or plain text</p>
+            </div>
+
+            <div class="field">
+              <label class="label" for="paper-images">Additional images</label>
+              <input id="paper-images"
+                     class="input"
+                     type="file"
+                     name="image_files"
+                     accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                     multiple>
+              <p class="help">JPEG, PNG, or WebP. Up to 64 images, within the 4 MB total upload limit.</p>
             </div>
 
             <div class="column is-12-mobile is-4-tablet">
