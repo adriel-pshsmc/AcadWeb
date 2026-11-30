@@ -1,8 +1,8 @@
-# [ARCHIVE_NAME] MVP Specification
+# La Codex Agham MVP Specification
 
 ## 1. Purpose and Scope
 
-[ARCHIVE_NAME] is an open-access academic and Olympiad reviewer repository with a collaborative problem-solving forum for PSHS-MC scholars. The MVP centers on four server-rendered views: a search-first homepage, a paper repository detail page, a reviewer composer, and a dedicated discipline forum.
+La Codex Agham is an open-access academic and Olympiad reviewer repository with a collaborative problem-solving forum for PSHS-MC scholars. The MVP centers on four server-rendered views: a search-first homepage, a paper repository detail page, a reviewer composer, and a dedicated discipline forum.
 
 The archive and forum are complementary:
 
@@ -10,7 +10,7 @@ The archive and forum are complementary:
 - **Forum:** standalone problem threads and peer discussion that do not require a paper upload.
 - **Governance:** community peer review and panel qualification determine reviewer status and maker points. Helpful peer reviews may earn proofreader points.
 
-All visible institution and product branding uses `[ARCHIVE_NAME]`, `[INSTITUTION_NAME]`, and `[INSTITUTION_SEAL_SVG]` placeholders.
+The platform is named La Codex Agham and is governed by the Kamay Agenda. Its inline column/laurel SVG is the La Codex Agham emblem. PSHS-MC references describe the scholar community and curriculum, not the platform brand.
 
 ## 2. Architectural Constraints
 
@@ -62,7 +62,7 @@ Points are awarded only after panel qualification. The repository must distingui
 ## 4. Shared Visual and Interaction Language
 
 - Compose a symmetrical, classical Empire-style academic journal identity with subtle double-rule borders and geometric laurel/column seal treatment.
-- Use `[INSTITUTION_SEAL_SVG]` as the seal placeholder and `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]` as text placeholders.
+- Display the La Codex Agham emblem with the platform name La Codex Agham and governing institution the Kamay Agenda.
 - Use traditional serif typography for academic headings, minimalist sans-serif typography for interface controls, and monospace typography for code and LaTeX.
 - Light mode uses warm archival paper `#FAF8F5`, deep slate ink `#1E293B`, and antique gold `#9A7B2C`.
 - Dark mode uses obsidian slate `#0F172A`, soft cream `#F1F5F9`, and muted brass `#D4AF37`.
@@ -91,8 +91,8 @@ Points are awarded only after panel qualification. The repository must distingui
 
 ```text
 +============================================================================+
-| [INSTITUTION_SEAL_SVG]       [ARCHIVE_NAME]          [Theme] [Account]      |
-|                         [INSTITUTION_NAME]                                 |
+| La Codex Agham emblem       La Codex Agham          [Theme] [Account]      |
+|                         the Kamay Agenda                                 |
 +============================================================================+
 |                                                                            |
 |              THE ACADEMIC ARCHIVE & PROBLEM FORUM                          |
@@ -144,7 +144,7 @@ Points are awarded only after panel qualification. The repository must distingui
 
 ```text
 +============================================================================+
-| [INSTITUTION_SEAL_SVG]       [ARCHIVE_NAME]          [Theme] [Account]      |
+| La Codex Agham emblem       La Codex Agham          [Theme] [Account]      |
 +============================================================================+
 | Home / Papers / [Discipline]                                                |
 |                                                                            |
@@ -199,7 +199,7 @@ Points are awarded only after panel qualification. The repository must distingui
 
 ```text
 +============================================================================+
-| [INSTITUTION_SEAL_SVG]       [ARCHIVE_NAME]          [Theme] [Account]      |
+| La Codex Agham emblem       La Codex Agham          [Theme] [Account]      |
 +============================================================================+
 | Deposit a reviewer                                                           |
 | Track:  (o) Academic / PSHS G7-10     ( ) Olympiad                         |
@@ -256,7 +256,7 @@ Points are awarded only after panel qualification. The repository must distingui
 
 ```text
 +============================================================================+
-| [INSTITUTION_SEAL_SVG]       [ARCHIVE_NAME]          [Theme] [Account]      |
+| La Codex Agham emblem       La Codex Agham          [Theme] [Account]      |
 +============================================================================+
 | Problem Forum                                     [New Problem Thread]     |
 | Standalone questions and discussions — no paper upload required.           |

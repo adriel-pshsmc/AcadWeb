@@ -17,10 +17,10 @@ We are building an open-access **Academic & Olympiad Reviewer Repository (HAL-In
 - **Validation:** Use manual `if/else` server-side validation (`middleware/validate.js`), never Zod/Joi.
 
 ## 2. Visual Identity & UI Requirements
-- **Aesthetic:** Modern academic journal with classical **Empire style architecture** (symmetrical headers, subtle double-rule borders, geometric laurel/column SVG placeholders) paired with clean technical minimalism.
+- **Aesthetic:** Modern academic journal with classical **Empire style architecture** (symmetrical headers, subtle double-rule borders, and the inline column/laurel emblem) paired with clean technical minimalism.
 - **Typography:** Traditional academic serif headings (`Merriweather` / `Source Serif 4`), minimalist sans-serif UI (`Inter`), and monospace code/LaTeX (`JetBrains Mono`).
 - **Theme:** Toggleable **Light Mode** (warm archival paper `#FAF8F5`, deep slate ink `#1E293B`, antique gold `#9A7B2C`) and **Dark Mode** (obsidian slate `#0F172A`, soft cream text `#F1F5F9`, muted brass `#D4AF37`) persisted in `localStorage`.
-- **Branding:** Use `[ARCHIVE_NAME]`, `[INSTITUTION_NAME]`, and `[INSTITUTION_SEAL_SVG]` as placeholders everywhere.
+- **Branding:** The platform is La Codex Agham, governed by the Kamay Agenda. Use the existing column/laurel SVG as the La Codex Agham emblem. Preserve PSHS-MC references where they describe the scholar community, curriculum, or training groups.
 
 ## 3. Domain Mechanics: Reviewer Database, Peer Review & Panel Governance
 - **Open Upload + Anonymity:** Anyone may upload reviewers or post forum comments freely. Both uploaders and commenters have an **Anonymous Toggle** (`Anonymous Scholar #XXXX`) that hides their identity publicly while privately linking their `author_id` in SQLite for moderation, revision rights, and point accumulation.
@@ -86,7 +86,7 @@ We are building an open-access **Academic & Olympiad Reviewer Repository (HAL-In
 > **Prompt:**
 > "Create `middleware/validate.js` and `app.js` using Express, EJS, `express-session`, and the shared `@libsql/client` database connection:
 > 1. In `middleware/validate.js`, write manual `if/else` validators (`validatePaperDeposit`, `validatePeerReview`, `validatePanelEvaluation`, `validateThreadOrComment`) checking against `ACADEMIC_SUBJECTS`, `INTERNATIONAL_OLYMPIADS`, and `MATERIAL_CATEGORIES` from `config/taxonomy.js`.
-> 2. In `app.js`, serve `public/` assets and legacy `/uploads/` files, configure session middleware, and global `res.locals` exposing `archiveName = '[ARCHIVE_NAME]'`, `institutionName = '[INSTITUTION_NAME]'`, `currentUser`, `academicSubjects`, `olympiads`, and `materialCategories`. Mount placeholder/modular routes for `/`, `/papers`, `/panel`, `/forum`, `/scholar`, and `/auth`."
+> 2. In `app.js`, serve `public/` assets and legacy `/uploads/` files, configure session middleware, and global `res.locals` exposing `archiveName = 'La Codex Agham'`, `institutionName = 'the Kamay Agenda'`, `currentUser`, `academicSubjects`, `olympiads`, and `materialCategories`. Mount placeholder/modular routes for `/`, `/papers`, `/panel`, `/forum`, `/scholar`, and `/auth`."
 > 
 > 
 
@@ -116,8 +116,8 @@ We are building an open-access **Academic & Olympiad Reviewer Repository (HAL-In
 > **Prompt:**
 > "Build the three reusable EJS partials in `views/partials/`:
 > 1. `head.ejs`: Responsive meta tags, Bulma CSS, `/css/empire-theme.css`, Google Fonts, KaTeX auto-render (`$...$` and `$$...$$`), and an immediate inline `<script>` that sets `data-theme` from `localStorage.getItem('theme')` before paint.
-> 2. `navbar.ejs`: Symmetrical Empire navbar featuring `[INSTITUTION_SEAL_SVG]` (a clean geometric column/laurel placeholder) and `[ARCHIVE_NAME]`, navigation links (`Archive`, `Academic (G7–10)`, `Olympiads`, `Problem Forum`, `Upload Reviewer`), a conditional `Panel Docket` link for `role === 'panel_member'`, the Light/Dark toggle button (`#theme-toggle`), and user profile/auth links.
-> 3. `footer.ejs`: Institutional placeholder (`[INSTITUTION_NAME]`), point-system & qualification legend, and `/js/app-client.js` script import."
+> 2. `navbar.ejs`: Symmetrical Empire navbar featuring the La Codex Agham emblem and platform name, navigation links (`Archive`, `Academic (G7–10)`, `Olympiads`, `Problem Forum`, `Upload Reviewer`), a conditional `Panel Docket` link for `role === 'panel_member'`, the Light/Dark toggle button (`#theme-toggle`), and user profile/auth links.
+> 3. `footer.ejs`: Governing institution name (the Kamay Agenda), point-system and qualification legend, and `/js/app-client.js` script import."
 > 
 > 
 

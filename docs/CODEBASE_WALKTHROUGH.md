@@ -66,6 +66,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - `seedDatabase` inserts parent rows before dependent rows, resolves actual database IDs by unique usernames/titles, and throws explicitly if a required seed row cannot be resolved. `recalculateSeedStandings` applies category weights only to qualified papers, awards two proofreader points for each verified helpful review, and selects the highest matching title from `titles_catalog`.
 - `validateSeedTaxonomy` prevents sample paper disciplines/categories from drifting away from `config/taxonomy.js`.
 - The sample users have `NULL` password hashes and are not usable as login accounts. Qualified sample papers have positive community feedback and qualifying panel scores; pending and needs-revision examples remain available for lifecycle display.
+- Seeded committee/training-group affiliations remain account data; they are not used as platform branding.
 
 #### Governance/Guardrail Verification
 
@@ -123,27 +124,28 @@ This file defines constants only; it has no functions, request inputs, database 
 | Lines | Function / signature |
 |---|---|
 | 1–27 | Strict mode, dotenv initialization, runtime dependencies, libSQL client, feature router imports, and taxonomy imports |
-| 29–37 | Local database-path check; Turso mode skips the local-file requirement when real cloud credentials are configured |
-| 40–53 | Session-secret configuration; production requires a configured secret |
-| 55–59 | Express/EJS setup and shared asynchronous `app.locals.db` |
-| 63–68 | Static assets and URL-encoded/JSON request parsing |
-| 70–83 | `express-session` cookie and session middleware configuration |
-| 85–94 | Global `res.locals` branding, current user, and taxonomy values |
-| 97–105 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
-| 109–112 | `routeMounts` list for remaining paper placeholder paths |
-| 114–120 | Mount functional homepage, paper, panel, forum, auth, and profile routes |
-| 122–124 | Loop mounting remaining modular placeholders |
-| 127–129 | Exact `/` placeholder |
-| 132–134 | Catch-all 404 response |
-| 137–143 | Central async error handler; sends a generic 500 response without leaking database/network details |
-| 147–153 | Local-only listener guarded by `require.main === module` |
-| 155 | `module.exports = app` — exports Express for Vercel's native serverless adapter |
+| 28–29 | `ARCHIVE_NAME` and `INSTITUTION_NAME` — canonical platform and governing-institution labels |
+| 31–43 | Local database-path check; Turso mode skips the local-file requirement when real cloud credentials are configured |
+| 45–60 | Session-secret configuration, including the ephemeral fallback when no secret is configured |
+| 61–65 | Express/EJS setup and shared asynchronous `app.locals.db` |
+| 67–73 | Static assets and URL-encoded/JSON request parsing |
+| 76–88 | `express-session` cookie and session middleware configuration |
+| 91–99 | Global `res.locals` branding, current user, and taxonomy values |
+| 102–108 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
+| 114–117 | `routeMounts` list for remaining paper placeholder paths |
+| 119–124 | Mount functional homepage, paper, panel, forum, auth, and profile routes |
+| 126–128 | Loop mounting remaining modular placeholders |
+| 131–133 | Exact `/` placeholder |
+| 136–138 | Catch-all 404 response |
+| 142–150 | Central async error handler; sends a generic 500 response without leaking database/network details |
+| 153–159 | Local-only listener guarded by `require.main === module` |
+| 161 | `module.exports = app` — exports Express for Vercel's native serverless adapter |
 
 #### Purpose & Data Flow
 
 - `app.js` shares the configured `@libsql/client` instance from `db/client.js`; local startup requires the initialized archive file, while Turso mode uses configured cloud credentials.
 - Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
-- Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
+- Session identity flows from `req.session.user` into `res.locals.currentUser`. `ARCHIVE_NAME` is `La Codex Agham`, and `INSTITUTION_NAME` is `the Kamay Agenda`; taxonomy values are made available to every EJS response.
 - `routes/papers.js` provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers; panel, forum, auth, and scholar-profile routers are mounted at `/panel`, `/forum`, `/auth`, and `/scholar`. Only unhandled paper paths still reach a placeholder.
 - `app.locals.db` exposes one asynchronous libSQL client to route modules. Direct local execution binds on `0.0.0.0` using `PORT` or `3001`; Vercel imports the exported Express app without opening a listener.
 
@@ -152,7 +154,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - Local startup fails explicitly if `db/archive.db` is absent; the initializer enables foreign-key enforcement and verifies foreign-key integrity before committing schema/seed changes.
 - The local listener is guarded by `require.main === module`; Vercel receives the unstarted Express app through `module.exports`.
 - `dotenv` loads local `.env` values before runtime dependencies are initialized; Vercel-provided environment variables remain available through `process.env`.
-- Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
+- A configured production `SESSION_SECRET` must be at least 32 characters. If unset, the app generates an ephemeral process-only secret and logs a warning; deployments should configure a stable secret.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
 - Paper lifecycle, forum, panel, auth, and profile routes use session identity and controller checks; async database/network failures flow to the central Express error handler, remaining placeholders do not perform writes, and unknown paths return 404.
 - Uploads are stored under the three configured directories with randomized names and constrained file fields/types. Panel qualification and point awards remain outside this controller.
@@ -317,7 +319,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Template block |
 |---|---|
-| 1–15 | Bulma navbar brand, `[INSTITUTION_SEAL_SVG]` geometric placeholder, and `[ARCHIVE_NAME]` |
+| 1–15 | Bulma navbar brand, inline column/laurel SVG emblem, and `archiveName` |
 | 17–29 | Mobile `.navbar-burger`, required ARIA attributes, keyboard focus, and its three bars |
 | 31–44 | Archive, academic, Olympiad, forum, upload, and conditional panel links |
 | 46–72 | Theme toggle and session-dependent scholar/sign-in/register/sign-out controls |
@@ -329,7 +331,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - The panel docket appears only when `currentUser.role === 'panel_member'`; profile and sign-out controls appear only for a signed-in user.
 - The burger listener resolves `data-target="mainNavbar"`, toggles the menu and button `.is-active` classes, and synchronizes its accessible expanded state.
 - The burger also supports Enter and Space keyboard activation, matching its button role.
-- The inline SVG is generic column/laurel geometry titled with `[INSTITUTION_SEAL_SVG]`; it is a replaceable visual placeholder, not an institution-specific seal.
+- The inline SVG is the La Codex Agham column/laurel emblem and its accessible title follows the `archiveName` local.
 
 #### Governance/Guardrail Verification
 
@@ -343,7 +345,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Template block |
 |---|---|
-| 1–9 | Responsive Bulma footer columns and `[INSTITUTION_NAME]` identity |
+| 1–9 | Responsive Bulma footer columns and `institutionName` identity |
 | 11–21 | Maker-category point weights, verified-proofreader points, and qualification award gate |
 | 23–29 | Panel qualification and revision-suspension explanation |
 | 31–36 | Archive/institution closing line and deferred `/js/app-client.js` import |
@@ -1076,6 +1078,7 @@ This file defines constants only; it has no functions, request inputs, database 
 
 - The profile router replaces the `/scholar` placeholder without changing the existing navbar URL contract.
 - Private revision data is authorized by profile ID on every request; visibility is not controlled by an untrusted query or form field.
+- `README.md` documents local setup, environment configuration, database target selection, and Vercel deployment for La Codex Agham.
 
 ### Scholar Profile Verification
 

@@ -102,8 +102,8 @@ function buildCitations(paper) {
   const year = String(paper.created_at).slice(0, 4);
 
   return {
-    bibtex: `@misc{paper-${paper.id},\n  author = {${safeAuthor}},\n  title = {${safeTitle}},\n  year = {${year}},\n  howpublished = {${paper.discipline} reviewer in ${paper.archive_name || '[ARCHIVE_NAME]'}}\n}`,
-    apa: `${author} (${year}). ${title}. ${paper.archive_name || '[ARCHIVE_NAME]'}.`
+    bibtex: `@misc{paper-${paper.id},\n  author = {${safeAuthor}},\n  title = {${safeTitle}},\n  year = {${year}},\n  howpublished = {${paper.discipline} reviewer in ${paper.archive_name || 'La Codex Agham'}}\n}`,
+    apa: `${author} (${year}). ${title}. ${paper.archive_name || 'La Codex Agham'}.`
   };
 }
 

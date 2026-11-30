@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <%# Shared head applies the archive theme, responsive styles, and KaTeX renderer. %>
-    <%- include('partials/head', { pageTitle: archiveName + ' | Open Archive' }) %>
+    <%- include('partials/head', { pageTitle: archiveName + ' | Academic & Olympiad Archive' }) %>
   </head>
   <body>
     <%# Keep homepage navigation and theme controls consistent across the MPA. %>
@@ -19,7 +19,7 @@
       <section class="section home-search-section">
         <div class="container">
           <header class="empire-header home-search-header">
-            <p class="eyebrow">[INSTITUTION_NAME] · Open Academic &amp; Olympiad Archive</p>
+            <p class="eyebrow"><%= institutionName %> · Open Academic &amp; Olympiad Archive</p>
             <h1 class="title">Search the archive. Solve together.</h1>
             <p>Find deposited reviewers and active problem discussions in one place.</p>
           </header>

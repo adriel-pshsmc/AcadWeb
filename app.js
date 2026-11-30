@@ -25,6 +25,9 @@ const {
   MATERIAL_CATEGORIES
 } = require('./config/taxonomy');
 
+const ARCHIVE_NAME = 'La Codex Agham';
+const INSTITUTION_NAME = 'the Kamay Agenda';
+
 // Validate the local archive before relying on its fallback client; cloud mode
 // is selected by db/client.js only when both real Turso credentials are present.
 const databasePath = path.join(__dirname, 'db', 'archive.db');
@@ -86,8 +89,8 @@ app.use(session({
 
 // Populate branding, session identity, and taxonomy locals for all EJS templates.
 app.use((req, res, next) => {
-  res.locals.archiveName = '[ARCHIVE_NAME]';
-  res.locals.institutionName = '[INSTITUTION_NAME]';
+  res.locals.archiveName = ARCHIVE_NAME;
+  res.locals.institutionName = INSTITUTION_NAME;
   res.locals.currentUser = req.session.user || null;
   res.locals.academicSubjects = ACADEMIC_SUBJECTS;
   res.locals.olympiads = INTERNATIONAL_OLYMPIADS;

@@ -331,8 +331,8 @@ function createSeedStatements(db) {
   };
 }
 
-// Sample accounts are non-login demo records: NULL password_hash means seed
-// data cannot be used as credentials, and registration can supply real hashes.
+// Sample accounts retain their committee/training-group affiliations and cannot
+// be used to log in; app.js supplies platform and institution branding.
 const SAMPLE_USERS = [
   {
     username: 'maya_sample',
