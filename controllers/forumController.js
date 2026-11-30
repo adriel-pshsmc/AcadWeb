@@ -6,6 +6,7 @@ const {
   INTERNATIONAL_OLYMPIADS
 } = require('../config/taxonomy');
 const { createAnonymousAlias } = require('../utils/anonymous');
+const { sanitizePublicAuthor } = require('../utils/anonymizer');
 const statementsByDatabase = new WeakMap();
 
 // Prepare directory, detail, comment, creation, and verified-solution statements.
@@ -254,10 +255,12 @@ function showThread(req, res) {
 
     const user = req.session && req.session.user;
     const comments = statements.getThreadComments.all(threadId);
+    // Check ownership before removing private IDs from the records sent to EJS.
+    const canMarkSolutions = Boolean(user && user.id === thread.author_id);
     return res.render('thread-detail', {
-      thread,
-      comments,
-      canMarkSolutions: Boolean(user && user.id === thread.author_id)
+      thread: sanitizePublicAuthor(thread),
+      comments: comments.map(sanitizePublicAuthor),
+      canMarkSolutions
     });
   } catch (error) {
     console.error('Problem thread could not be loaded.', error);

@@ -7,6 +7,7 @@ const path = require('node:path');
 // Keep persisted standing synchronized when peer consensus changes qualification.
 const { recalculateUserStanding } = require('../utils/pointsEngine');
 const { createAnonymousAlias } = require('../utils/anonymous');
+const { sanitizePublicAuthor } = require('../utils/anonymizer');
 
 // Keep all persisted upload paths relative to the single public uploads root.
 const UPLOAD_ROOT = path.resolve(__dirname, '..', 'uploads');
@@ -272,10 +273,14 @@ function showPaper(req, res) {
     ...paper,
     archive_name: res.locals.archiveName
   });
+  // Keep the private author ID for the permission check above, not for the EJS locals.
+  const publicPaper = sanitizePublicAuthor(paper);
+  const peerReviews = statements.getPeerReviews.all(paperId)
+    .map(sanitizePublicAuthor);
 
   return res.render('paper-detail', {
-    paper,
-    peerReviews: statements.getPeerReviews.all(paperId),
+    paper: publicPaper,
+    peerReviews,
     panelEvaluations: statements.getPanelEvaluations.all(paperId),
     peerCounts,
     citations,

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <%# Shared head applies the saved theme, responsive styles, and LaTeX support. %>
+    <%- include('partials/head', { pageTitle: (mode === 'login' ? 'Sign in' : 'Register') + ' | ' + archiveName }) %>
+  </head>
+  <body>
+    <%# Shared navigation changes between auth links and the signed-in profile. %>
+    <%- include('partials/navbar') %>
+
+    <%# Keep authentication forms centered within the archive's journal styling. %>
+    <main class="section">
+      <div class="container" style="max-width: 42rem;">
+        <header class="empire-header">
+          <p class="eyebrow"><%= institutionName %></p>
+          <h1 class="title"><%= mode === 'login' ? 'Scholar sign in' : 'Create a scholar account' %></h1>
+          <p>
+            <%= mode === 'login'
+              ? 'Sign in to contribute to the archive and problem forum.'
+              : 'Register to deposit reviewers and join problem discussions.' %>
+          </p>
+        </header>
+
+        <%# Validation failures are rendered as escaped, field-independent messages. %>
+        <% if (errors.length > 0) { %>
+          <div class="notification is-danger" role="alert">
+            <p><strong>Please review the following:</strong></p>
+            <ul>
+              <% errors.forEach(function (error) { %>
+                <li><%= error %></li>
+              <% }); %>
+            </ul>
+          </div>
+        <% } %>
+
+        <%# Login accepts username or email; the server verifies the stored scrypt hash. %>
+        <% if (mode === 'login') { %>
+          <form class="empire-card" action="/auth/login" method="post">
+            <div class="field">
+              <label class="label" for="auth-identifier">Username or email</label>
+              <div class="control">
+                <input class="input" id="auth-identifier" name="identifier" type="text"
+                       value="<%= formValues.identifier %>" maxlength="254" autocomplete="username" required>
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="auth-password">Password</label>
+              <div class="control">
+                <input class="input" id="auth-password" name="password" type="password"
+                       maxlength="128" autocomplete="current-password" required>
+              </div>
+            </div>
+            <button class="button is-primary" type="submit">Sign in</button>
+            <p class="help">New to [ARCHIVE_NAME]? <a href="/auth/register">Create an account</a>.</p>
+          </form>
+        <% } else { %>
+          <%# Registration exposes only scholar profile fields and never a role selector. %>
+          <form class="empire-card" action="/auth/register" method="post">
+            <div class="field">
+              <label class="label" for="auth-display-name">Display name</label>
+              <div class="control">
+                <input class="input" id="auth-display-name" name="display_name" type="text"
+                       value="<%= formValues.displayName %>" maxlength="100" autocomplete="name" required>
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="auth-username">Username</label>
+              <div class="control">
+                <input class="input" id="auth-username" name="username" type="text"
+                       value="<%= formValues.username %>" minlength="3" maxlength="30"
+                       pattern="[A-Za-z0-9_]+" autocomplete="username" required>
+              </div>
+              <p class="help">Use 3–30 letters, numbers, or underscores.</p>
+            </div>
+            <div class="field">
+              <label class="label" for="auth-email">Email</label>
+              <div class="control">
+                <input class="input" id="auth-email" name="email" type="email"
+                       value="<%= formValues.email %>" maxlength="254" autocomplete="email" required>
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="auth-batch-year">PSHS-MC batch year</label>
+              <div class="control">
+                <input class="input" id="auth-batch-year" name="batch_year" type="number"
+                       value="<%= formValues.batchYear %>" min="2000" max="2100"
+                       step="1" inputmode="numeric" required>
+              </div>
+              <p class="help">Enter your graduating batch year.</p>
+            </div>
+            <div class="field">
+              <label class="label" for="auth-affiliation">Affiliation (optional)</label>
+              <div class="control">
+                <input class="input" id="auth-affiliation" name="affiliation" type="text"
+                       value="<%= formValues.affiliation %>" maxlength="120">
+              </div>
+            </div>
+
+            <%# Repeated checkbox values are allow-listed and stored as comma-separated tags. %>
+            <fieldset class="field">
+              <legend class="label">Organization tags (optional)</legend>
+              <% orgTagOptions.forEach(function (tag) { %>
+                <label class="checkbox is-block">
+                  <input type="checkbox" name="org_tags" value="<%= tag %>"
+                         <%= formValues.orgTags.includes(tag) ? 'checked' : '' %>>
+                  <%= tag %>
+                </label>
+              <% }); %>
+              <p class="help">Tags describe affiliations only and do not grant panel-member access.</p>
+            </fieldset>
+
+            <div class="field">
+              <label class="label" for="auth-register-password">Password</label>
+              <div class="control">
+                <input class="input" id="auth-register-password" name="password" type="password"
+                       minlength="8" maxlength="128" autocomplete="new-password" required>
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="auth-confirm-password">Confirm password</label>
+              <div class="control">
+                <input class="input" id="auth-confirm-password" name="confirm_password" type="password"
+                       minlength="8" maxlength="128" autocomplete="new-password" required>
+              </div>
+            </div>
+            <button class="button is-primary" type="submit">Create account</button>
+            <p class="help">Already registered? <a href="/auth/login">Sign in</a>.</p>
+          </form>
+        <% } %>
+      </div>
+    </main>
+
+    <%# Shared footer keeps archive governance and point rules visible on auth pages. %>
+    <%- include('partials/footer') %>
+  </body>
+</html>

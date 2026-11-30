@@ -136,28 +136,28 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–19 | Runtime dependencies, papers/panel router imports, and taxonomy imports |
-| 21–29 | Database path check, `better-sqlite3` connection, and foreign-key activation |
-| 31–43 | Session-secret configuration; production requires a configured secret |
-| 45–49 | Express app creation, EJS setup, and shared `app.locals.db` |
-| 51–58 | Static public/upload directories and URL-encoded/JSON parsers |
-| 60–73 | `express-session` cookie and session middleware configuration |
-| 75–84 | Global `res.locals` branding, current user, and taxonomy values |
-| 86–95 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
-| 97–104 | `routeMounts` list for paper fallback and remaining placeholder areas |
-| 106–108 | Mount functional paper and panel routers before remaining placeholders |
-| 110–112 | Loop mounting the modular feature placeholders |
-| 114–117 | Exact `/` placeholder |
-| 119–122 | Catch-all 404 response |
-| 124–135 | Direct-execution guard and port validation/listen |
-| 137–141 | `module.exports` — exposes the Express app and SQLite connection |
+| 1–24 | Runtime dependencies, feature router imports, and taxonomy imports |
+| 26–33 | Database path check, `better-sqlite3` connection, and foreign-key activation |
+| 36–47 | Session-secret configuration; production requires a configured secret |
+| 49–53 | Express app creation, EJS setup, and shared `app.locals.db` |
+| 56–63 | Static public/upload directories and URL-encoded/JSON parsers |
+| 65–77 | `express-session` cookie and session middleware configuration |
+| 79–88 | Global `res.locals` branding, current user, and taxonomy values |
+| 90–100 | `createPlaceholderRouter(routeName)` — returns explicit 501 responses |
+| 101–106 | `routeMounts` list for remaining paper/scholar placeholders |
+| 108–113 | Mount functional homepage, paper, panel, forum, and auth routes |
+| 115–117 | Loop mounting the remaining modular placeholders |
+| 120–122 | Exact `/` placeholder |
+| 125–127 | Catch-all 404 response |
+| 131–140 | Direct-execution guard and port validation/listen |
+| 143–146 | `module.exports` — exposes the Express app and SQLite connection |
 
 #### Purpose & Data Flow
 
 - `app.js` opens the database initialized by `db/init.js` and fails with setup guidance if the database file is absent.
 - Express uses EJS as its view engine, serves `public/` and `/uploads`, and parses standard form/JSON bodies before route middleware.
 - Session identity flows from `req.session.user` into `res.locals.currentUser`. Branding is kept as `[ARCHIVE_NAME]` and `[INSTITUTION_NAME]`; taxonomy values are made available to every EJS response.
-- `routes/papers.js` provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers; `routes/panel.js` is mounted at `/panel`. Remaining modular placeholders return HTTP 501.
+- `routes/papers.js` provides `/compose`, `/papers`, `/papers/:id`, peer-review, and revision handlers; panel, forum, and auth routers are mounted at `/panel`, `/forum`, and `/auth`. Only the remaining paper/scholar placeholder areas return HTTP 501.
 - `app.locals.db` exposes the single SQLite connection to route modules. The app module exports the app and connection without starting a listener when required by tests.
 
 #### Governance/Guardrail Verification
@@ -165,9 +165,9 @@ This file defines constants only; it has no functions, request inputs, database 
 - SQLite foreign-key enforcement is enabled on the application connection.
 - Production startup rejects missing or short `SESSION_SECRET` values. Local development uses a randomly generated process-only secret and logs a warning rather than embedding a reusable secret in source.
 - The built-in `express-session` MemoryStore is explicitly marked as scaffold-only and must be replaced with a persistent store before multi-process deployment.
-- Paper lifecycle routes use session identity and controller checks; the remaining placeholders do not perform writes, and unknown paths return 404.
+- Paper lifecycle, forum, panel, and auth routes use session identity and controller checks; remaining placeholders do not perform writes, and unknown paths return 404.
 - Uploads are stored under the three configured directories with randomized names and constrained file fields/types. Panel qualification and point awards remain outside this controller.
-- No session identity is rendered directly by this bootstrap beyond the `currentUser` local. Anonymous masking remains an output-layer responsibility.
+- No session identity is rendered directly by this bootstrap beyond the `currentUser` local. Anonymous masking remains an output-layer responsibility, including the public-record sanitizer used by paper and forum detail controllers.
 
 ### Runtime Dependency and Ignore Files
 
@@ -460,21 +460,20 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Function / signature |
 |---|---|
-| 1–13 | Core imports, standing-engine dependency, upload root, and prepared-statement cache |
-| 15–103 | `prepareStatements(db)` — static parameterized paper/review/panel/revision SQL |
-| 106–112 | `getStatements(db)` — caches prepared statements per database connection |
-| 115–131 | `discardUploadedFiles(files)` — removes files from rejected/failed requests |
-| 134–153 | `removeStoredFile(relativePath)` — prevents cleanup paths escaping `uploads/` |
-| 156–162 | `getDatabase(req)` — resolves the shared SQLite connection |
-| 165–172 | `readPaperId(req, res)` — validates route IDs |
-| 175–177 | `createAnonymousAlias()` — generates `Anonymous Scholar #XXXX` |
-| 180–190 | `getUploadReference(req, fieldName, directory)` — creates relative file references |
-| 193–204 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
-| 207–210 | `showCompose(req, res)` — renders the deposit form |
-| 212–255 | `createPaper(req, res)` — inserts a pending-panel paper and cleans files on failure |
-| 258–293 | `showPaper(req, res)` — loads paper, public review labels, panel records, and permissions |
-| 296–353 | `submitPeerReview(req, res)` — inserts one review per user/paper, applies peer thresholds, and recalculates author standing when qualification is suspended |
-| 356–428 | `revisePaper(req, res)` — enforces author/status checks, replaces files/text, and resets review status |
+| 1–14 | Core imports, standing-engine and anonymity dependencies, upload root, and statement cache |
+| 17–107 | `prepareStatements(db)` — static parameterized paper/review/panel/revision SQL |
+| 108–115 | `getStatements(db)` — caches prepared statements per database connection |
+| 116–134 | `discardUploadedFiles(files)` — removes files from rejected/failed requests |
+| 135–156 | `removeStoredFile(relativePath)` — prevents cleanup paths escaping `uploads/` |
+| 157–165 | `getDatabase(req)` — resolves the shared SQLite connection |
+| 166–175 | `readPaperId(req, res)` — validates route IDs |
+| 176–188 | `getUploadReference(req, fieldName, directory)` — creates relative file references |
+| 189–202 | `buildCitations(paper)` — creates BibTeX/APA from public attribution |
+| 203–207 | `showCompose(req, res)` — renders the deposit form |
+| 208–253 | `createPaper(req, res)` — inserts a pending-panel paper and cleans files on failure |
+| 254–295 | `showPaper(req, res)` — computes author permissions, then sanitizes anonymous paper/review records before rendering |
+| 296–355 | `submitPeerReview(req, res)` — inserts one review per user/paper, applies peer thresholds, and recalculates author standing when qualification is suspended |
+| 356–430 | `revisePaper(req, res)` — enforces author/status checks, replaces files/text, and resets review status |
 | 431–438 | Exported controller handlers and upload cleanup |
 
 #### Purpose & Data Flow
@@ -482,7 +481,7 @@ This file defines constants only; it has no functions, request inputs, database 
 - All SQL is prepared once per SQLite connection and binds request/session values. Deposit inserts `review_status = 'pending_panel'` and links `author_id` privately; anonymity changes only the public alias.
 - Peer-review creation rejects the paper author and duplicate reviewers. A transaction counts verdicts and marks `needs_revision` when requests are at least two or exceed positive verdicts.
 - Revisions require the exact original `author_id` and `needs_revision` state. A revised manuscript or document/media file is required; the update increments `revision_count`, clears panel notes, and returns status to `pending_panel`.
-- Public paper and review queries select `CASE`-masked author labels and omit usernames for anonymous users. The detail view receives only these public display names for attribution.
+- Public paper and review queries select `CASE`-masked author labels and omit usernames for anonymous users. `showPaper` computes ownership before passing records through `sanitizePublicAuthor`, so the view receives no private author IDs for anonymous records.
 - Replacement files are removed only after the new database references are saved; failed request uploads are cleaned from their generated paths.
 
 #### Governance/Guardrail Verification
@@ -681,26 +680,26 @@ This file defines constants only; it has no functions, request inputs, database 
 
 | Lines | Constant / signature |
 |---|---|
-| 1–9 | Canonical discipline imports, shared anonymous-alias helper, and statement cache |
-| 12–101 | `prepareStatements(db)` — prepared directory, thread, comment, creation, and solution SQL |
-| 104–109 | `getStatements(db)` — per-database prepared-statement cache |
-| 112–114 | `escapeLikeTerm(term)` — escapes search wildcard characters |
-| 117–146 | `readForumFilters(req, res)` — validates forum search and canonical discipline |
-| 149–157 | `getDatabase(req, res)` — resolves the shared SQLite connection with explicit failure handling |
-| 160–166 | `requireAuthenticatedUser(req, res, next)` — guards contributions using the session user |
-| 169–182 | `readRouteId(req, res, fieldName)` — validates positive safe integer route IDs |
-| 185–210 | `showForum(req, res)` — renders categorized boards and matching threads |
-| 213–234 | `createThread(req, res)` — saves validated text-only threads and private authorship |
-| 237–266 | `showThread(req, res)` — loads public thread data and masked chronological comments |
-| 269–299 | `createComment(req, res)` — saves replies with private authorship and optional anonymity |
-| 302–353 | `markVerifiedSolution(req, res)` — transactionally verifies one solution for the thread author |
-| 356–363 | `module.exports` — exports handlers and authentication middleware |
+| 1–10 | Canonical discipline imports, alias/anonymizer helpers, and statement cache |
+| 13–103 | `prepareStatements(db)` — prepared directory, thread, comment, creation, and solution SQL |
+| 105–111 | `getStatements(db)` — per-database prepared-statement cache |
+| 113–117 | `escapeLikeTerm(term)` — escapes search wildcard characters |
+| 118–149 | `readForumFilters(req, res)` — validates forum search and canonical discipline |
+| 150–160 | `getDatabase(req, res)` — resolves the shared SQLite connection with explicit failure handling |
+| 161–169 | `requireAuthenticatedUser(req, res, next)` — guards contributions using the session user |
+| 170–185 | `readRouteId(req, res, fieldName)` — validates positive safe integer route IDs |
+| 186–213 | `showForum(req, res)` — renders categorized boards and matching threads |
+| 214–237 | `createThread(req, res)` — saves validated text-only threads and private authorship |
+| 238–271 | `showThread(req, res)` — checks owner permission, then sanitizes anonymous thread/comment records |
+| 272–304 | `createComment(req, res)` — saves replies with private authorship and optional anonymity |
+| 305–358 | `markVerifiedSolution(req, res)` — transactionally verifies one solution for the thread author |
+| 359–366 | `module.exports` — exports handlers and authentication middleware |
 
 #### Purpose & Data Flow
 
 - Directory requests are manually validated and use prepared SQL with exact discipline matching and literal text-search semantics. The EJS view receives the canonical taxonomies from `res.locals`.
 - Thread and comment writes use the authenticated session's `user.id`; the request body cannot choose an author ID. Anonymous aliases are generated server-side while the real author IDs remain available for moderation and ownership.
-- Thread and comment reads select a masked public author name and omit public usernames for anonymous content. User text is rendered escaped in EJS, where the shared KaTeX auto-renderer processes math delimiters.
+- Thread and comment reads select a masked public author name and omit public usernames for anonymous content. `showThread` computes solution-marking permission from the private owner ID first, then sanitizes anonymous records before passing them to EJS.
 - Solution marking runs in one SQLite transaction: it checks thread ownership and comment membership, clears any prior verified solution, marks the selected comment, and sets the thread's solved flag.
 - `createAnonymousAlias()` in `utils/anonymous.js` (lines 1–14) generates the shared `Anonymous Scholar #XXXX` display format using a cryptographically generated four-digit value; it does not store or expose private identity.
 
@@ -800,3 +799,136 @@ This file defines constants only; it has no functions, request inputs, database 
 - The same test rendered all academic and Olympiad directory entries, created an anonymous LaTeX thread and anonymous reply, and verified escaped HTML and masked public attribution.
 - It confirmed that only the thread author can mark a reply as a verified solution, the operation sets both the comment verification and thread solved state, and an unauthorized attempt returns HTTP 403.
 - The integration test used a temporary database and removed it after completion.
+
+## Prompt 5.1 (Auth) — Session Authentication and Scholarly Anonymity Guard
+
+### `utils/anonymizer.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–5 | Imports the shared cryptographic alias implementation |
+| 8–10 | `generateAnonAlias()` — returns the established `Anonymous Scholar #XXXX` format |
+| 14–29 | `sanitizePublicAuthor(record)` — clones a record and removes private identity keys when `is_anonymous === 1` |
+| 31–34 | `module.exports` — exports alias generation and public-record sanitization |
+
+#### Purpose & Data Flow
+
+- Alias generation delegates to `utils/anonymous.js`, keeping one cryptographic source for the public label format.
+- The sanitizer leaves non-anonymous records unchanged by value and returns a shallow copy. For anonymous records it removes `author_id`, `reviewer_id`, `username`, and `display_name`, while preserving the alias and other public content.
+- Paper and peer-review records pass through the sanitizer in `paperController.showPaper`; thread and comment records pass through it in `forumController.showThread`.
+
+#### Governance/Guardrail Verification
+
+- Sanitization does not mutate database result objects, and checks the exact SQLite numeric flag `is_anonymous === 1`.
+- Owner permissions are computed from the unsanitized private ID before the public record is sent to EJS.
+
+### `controllers/authController.js`
+
+#### Line Range & Signature
+
+| Lines | Function / signature |
+|---|---|
+| 1–18 | Node crypto import, allow-listed org tags, password-hash size, and statement cache |
+| 20–52 | `prepareStatements(db)` — fixed user lookup, duplicate checks, insert, and profile retrieval SQL |
+| 54–59 | `getStatements(db)` — prepared-statement cache per SQLite connection |
+| 62–64 | `isFormObject(body)` — guards manual form validation against non-object input |
+| 67–94 | `validateLoginInput(body)` — manually validates account identifier and password |
+| 97–191 | `validateRegistrationInput(body)` — validates profile fields, batch year, optional affiliation/tags, and password confirmation |
+| 194–198 | `hashPassword(password)` — stores a random-salt Node `scryptSync` hash |
+| 201–216 | `verifyPassword(password, passwordHash)` — checks stored hash format and compares derived keys with `timingSafeEqual` |
+| 219–227 | `getDatabase(req, res)` — resolves the shared DB and returns an explicit setup error |
+| 230–237 | `renderAuthPage(res, mode, values, errors, statusCode)` — renders login/register validation state |
+| 240–261 | `establishSession(req, res, user)` — regenerates and saves the authenticated session |
+| 264–266 | `showLogin(req, res)` — renders the login form |
+| 269–296 | `login(req, res)` — checks username/email and verifies the password hash |
+| 299–308 | `showRegister(req, res)` — renders registration with supported organization choices |
+| 311–368 | `register(req, res)` — validates, checks uniqueness transactionally, and creates a scholar account |
+| 371–378 | `clearSessionCookie(res)` — expires the configured cookie using matching attributes |
+| 381–395 | `logout(req, res)` — destroys the session and redirects to the archive |
+| 398–404 | `module.exports` — exports only public route handlers |
+
+#### Purpose & Data Flow
+
+- Login accepts username or email and queries users with prepared, case-insensitive SQL. Invalid credentials receive one generic message; nullable seed-account hashes cannot authenticate.
+- Registration stores normalized usernames/emails, numeric `batch_year`, optional affiliation, and allow-listed comma-separated `org_tags`. A prepared insert hard-codes `role = 'scholar'`; submitted role fields are ignored.
+- Each password receives an independent random salt. The stored form is `scrypt$<salt-hex>$<derived-key-hex>`; login validates its shape, derives a same-length key, then uses a constant-time comparison.
+- Successful login and registration regenerate the session ID before adding only `{ id, username, display_name, role }` to `req.session.user`. Logout destroys server-side session state and clears `archive.sid`.
+
+#### Governance/Guardrail Verification
+
+- All form validation is manual `if/else` logic with explicit length, format, range, and allow-list checks. No external validation package is used.
+- User SQL is prepared and bound. Username/email uniqueness is checked inside a transaction, and SQLite unique conflicts are handled as duplicate registration rather than an unhandled server error.
+- Registration cannot select `panel_member`; optional organization tags are descriptive and do not grant panel access. Existing panel authorization still checks persisted role.
+- Database, session-regeneration, session-save, and session-destroy errors are logged and surfaced as explicit HTTP errors.
+
+### `routes/auth.js`
+
+#### Line Range & Signature
+
+| Lines | Route / signature |
+|---|---|
+| 1–6 | Imports Express and auth controller handlers |
+| 8–13 | `GET/POST /login`, `GET/POST /register`, and `POST /logout` |
+| 16 | `module.exports` — exports the auth router |
+
+#### Purpose & Data Flow
+
+- GET routes render forms, POST routes pass submitted values to controller validation and persistence, and logout is intentionally POST-only.
+- The router has no direct SQL, password logic, or role assignment.
+
+#### Governance/Guardrail Verification
+
+- Auth routes are mounted under `/auth`; no unrequested GET logout action is exposed.
+- Validation and all database/session errors are handled by the controller using the repository's manual validation pattern.
+
+### `views/auth.ejs`
+
+#### Line Range & Signature
+
+| Lines | Template block |
+|---|---|
+| 1–10 | Shared document head and responsive navbar |
+| 12–36 | Empire heading and escaped validation errors |
+| 38–55 | Username/email login form |
+| 58–128 | Scholar registration form, batch year, optional affiliation/tags, and password confirmation |
+| 132–136 | Shared footer and document close |
+
+#### Purpose & Data Flow
+
+- One SSR template uses `mode` to render login or registration. The controller supplies only safe form values, errors, and the supported org-tag list.
+- Registration inputs capture display name, username, email, PSHS-MC batch year, optional affiliation, optional org tags, password, and confirmation. No role input is rendered.
+
+#### Governance/Guardrail Verification
+
+- Dynamic values and error messages use escaped EJS output. Passwords are never repopulated after a validation failure.
+- The form's HTML constraints improve usability but do not replace server-side manual checks.
+- Inline EJS comments explain the form blocks and how optional org tags relate to access governance.
+
+### Integration Changes
+
+#### Line Range & Signature
+
+| File / lines | Integration |
+|---|---|
+| `app.js` 14 | Imports the auth router |
+| `app.js` 103–113 | Keeps `/auth` out of placeholders and mounts the functional router before remaining placeholders |
+| `controllers/paperController.js` 10, 254–295 | Applies public author sanitization after calculating paper ownership |
+| `controllers/forumController.js` 9, 238–271 | Applies public author sanitization after calculating solution-marking permission |
+
+#### Purpose & Data Flow
+
+- The existing `express-session` middleware remains the session provider; auth routes populate `req.session.user`, which existing navbar, paper, forum, and panel authorization logic already consumes.
+- Public detail controllers retain raw IDs only long enough to make authorization decisions. Anonymous paper, review, thread, and comment records are then copied and stripped before rendering.
+
+#### Governance/Guardrail Verification
+
+- Authenticated sessions are regenerated on sign-in/registration and contain no password, email, or org-tag list.
+- Anonymous ownership remains linked privately in SQLite, while EJS view locals do not contain the specified identity keys for anonymous records.
+
+### Authentication and Anonymity Verification
+
+- Temporary-SQLite HTTP integration tests rendered both auth pages; confirmed manual validation errors, scrypt hash storage, normalized account creation, batch-year/org-tag persistence, scholar-only role assignment, duplicate rejection, username/email login, session regeneration, and logout invalidation.
+- A separate seeded-SQLite controller test confirmed anonymous paper/thread/comment locals omit private identity keys while aliases remain public and the anonymous thread author retains the solution-marking permission.
+- JavaScript syntax checks and direct alias/sanitizer assertions passed. Temporary databases were removed after each test.

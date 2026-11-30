@@ -11,6 +11,8 @@ const Database = require('better-sqlite3');
 const papersRouter = require('./routes/papers');
 const panelRouter = require('./routes/panel');
 const forumRouter = require('./routes/forum');
+// Replace the former auth placeholder with functional session routes.
+const authRouter = require('./routes/auth');
 const homeController = require('./controllers/homeController');
 
 // Shared taxonomy supplies dropdowns and filter controls to every EJS response.
@@ -100,15 +102,15 @@ function createPlaceholderRouter(routeName) {
 // the corresponding router without changing the app's public URL structure.
 const routeMounts = [
   ['/papers', 'papers'],
-  ['/scholar', 'scholar'],
-  ['/auth', 'auth']
+  ['/scholar', 'scholar']
 ];
 
-// Mount functional homepage, paper, panel, and forum features before placeholders.
+// Mount functional homepage, paper, panel, forum, and auth routes before placeholders.
 app.get('/', homeController.showHome);
 app.use(papersRouter);
 app.use('/panel', panelRouter);
 app.use('/forum', forumRouter);
+app.use('/auth', authRouter);
 
 for (const [mountPath, routeName] of routeMounts) {
   app.use(mountPath, createPlaceholderRouter(routeName));
