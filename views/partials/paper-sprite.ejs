@@ -1,0 +1,30 @@
+<%
+  const resolveAssetUrl = (assetPath) => /^https:\/\//i.test(assetPath)
+    ? assetPath
+    : `/uploads/${assetPath}`;
+  const isPdf = Boolean(paper.file_path && /\.pdf(\?.*)?$/i.test(paper.file_path));
+%>
+
+<a class="paper-sprite"
+   href="/papers/<%= paper.id %>"
+   aria-label="Preview <%= paper.title %>">
+  <% if (paper.thumbnail_path) { %>
+    <img class="paper-sprite__img"
+         src="<%= resolveAssetUrl(paper.thumbnail_path) %>"
+         alt="First page preview of <%= paper.title %>"
+         loading="lazy">
+  <% } else if (isPdf) { %>
+    <div class="paper-sprite__pdf-wrap" data-pdf-sprite="<%= resolveAssetUrl(paper.file_path) %>">
+      <canvas class="paper-sprite__canvas" aria-hidden="true"></canvas>
+      <div class="paper-sprite__placeholder">
+        <span class="paper-sprite__ext">PDF</span>
+        <span class="paper-sprite__disc"><%= paper.discipline %></span>
+      </div>
+    </div>
+  <% } else { %>
+    <div class="paper-sprite__placeholder paper-sprite__placeholder--doc">
+      <span class="paper-sprite__ext"><%= paper.file_path ? 'DOC' : 'TEX' %></span>
+      <span class="paper-sprite__disc"><%= paper.discipline %></span>
+    </div>
+  <% } %>
+</a>

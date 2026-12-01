@@ -1187,6 +1187,97 @@ pre,
   color: var(--muted);
 }
 
+/* Paper card layout with portrait first-page sprite */
+.paper-card-with-sprite {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.paper-card-with-sprite__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.paper-sprite {
+  position: relative;
+  flex: 0 0 108px;
+  width: 108px;
+  height: 144px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #f8f7f3;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  display: block;
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.paper-sprite:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.14);
+}
+
+.paper-sprite__img,
+.paper-sprite__canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
+}
+
+.paper-sprite__pdf-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.paper-sprite__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0.6rem;
+  background: linear-gradient(160deg, #faf9f5 0%, #ece8dc 100%);
+  color: #1f2937;
+  transition: opacity 0.2s ease;
+}
+
+.paper-sprite__pdf-wrap.is-rendered .paper-sprite__placeholder {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.paper-sprite__ext {
+  align-self: flex-start;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 0.15rem 0.4rem;
+  border-radius: 3px;
+  background: #1a365d;
+  color: #ffffff;
+}
+
+.paper-sprite__disc {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+  word-break: break-word;
+  color: #374151;
+}
+
+@media (max-width: 600px) {
+  .paper-sprite {
+    flex-basis: 84px;
+    width: 84px;
+    height: 112px;
+  }
+}
+
 /* Small screens stack the symmetric header and let controls/cards use the full viewport. */
 @media screen and (max-width: 768px) {
   .home-search-form,
