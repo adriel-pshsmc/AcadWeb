@@ -96,4 +96,27 @@
       });
     });
   });
+
+  (function () {
+    const burgers = document.querySelectorAll('.navbar-burger, [data-target]');
+    burgers.forEach(function (burger) {
+      if (burger.dataset.navBound === '1') return;
+      burger.dataset.navBound = '1';
+
+      burger.addEventListener('click', function (e) {
+        e.preventDefault();
+        const targetId = burger.getAttribute('data-target');
+        const nav = burger.closest('nav') || document;
+        const menu = (targetId && document.getElementById(targetId)) ||
+          nav.querySelector('.navbar-menu');
+
+        const open = burger.classList.toggle('is-active');
+        burger.setAttribute('aria-expanded', String(open));
+        if (menu) {
+          menu.classList.toggle('is-active', open);
+          menu.style.display = open ? 'block' : '';
+        }
+      });
+    });
+  })();
 </script>
