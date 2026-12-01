@@ -1474,3 +1474,127 @@ pre,
     text-decoration: none;
   }
 }
+
+/* ==========================================================================
+   Mobile-First Responsive Audit Fixes
+   ========================================================================== */
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+img,
+svg,
+video,
+audio,
+canvas,
+iframe,
+object,
+embed {
+  max-width: 100%;
+}
+
+/* Prevent long LaTeX, BibTeX, or markdown lines from blowing out card widths */
+.paper-markdown-source,
+.citation-block pre,
+.citation-block code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+
+/* Fluid responsive PDF & media viewer on paper-detail.ejs */
+.paper-media-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: 78vh;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.paper-media-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+/* Allow filter pills, card badges, and paper tabs to wrap cleanly on phones */
+.filter-pills,
+.home-card-badges,
+.home-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.paper-detail-tabs ul {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .section {
+    padding: 1.5rem 1rem;
+  }
+
+  /* Stack the Empire header seal above the title on narrow viewports */
+  .empire-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .empire-header__seal {
+    width: 44px;
+    height: 44px;
+  }
+
+  .empire-header__title,
+  .home-search-header .title {
+    font-size: 1.5rem !important;
+    line-height: 1.25;
+  }
+
+  /* Stack homepage search bar inputs vertically at 100% width */
+  .home-search-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .home-search-query,
+  .home-search-discipline,
+  .home-search-submit {
+    width: 100%;
+  }
+
+  /* Single-column live stream cards on mobile */
+  .home-feed-grid {
+    grid-template-columns: 1fr !important;
+    gap: 1rem;
+  }
+
+  .home-feed-card {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 0.85rem;
+    padding: 0.9rem;
+  }
+
+  .home-feed-card__content {
+    min-width: 0;
+    flex: 1;
+  }
+
+  /* Keep embedded PDF height comfortable on mobile screens */
+  .paper-media-frame {
+    aspect-ratio: auto;
+    height: 62vh;
+    min-height: 360px;
+  }
+}

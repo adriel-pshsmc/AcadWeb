@@ -41,6 +41,21 @@
     });
   }
 
+  (function initMobileNavbar() {
+  const burgers = document.querySelectorAll('.navbar-burger');
+  for (const burger of burgers) {
+    burger.addEventListener('click', () => {
+      const targetId = burger.dataset.target;
+      const menu = targetId ? document.getElementById(targetId) : null;
+      const isExpanded = burger.classList.toggle('is-active');
+      burger.setAttribute('aria-expanded', String(isExpanded));
+      if (menu) {
+        menu.classList.toggle('is-active', isExpanded);
+      }
+    });
+  }
+})();
+
   // Normalize a target attribute to a DOM id without interpreting it as a selector.
   function getTabPanelId(tab) {
     const target = tab.getAttribute('data-tab-target');
