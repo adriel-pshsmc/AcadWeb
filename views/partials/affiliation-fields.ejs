@@ -1,0 +1,46 @@
+<div class="columns is-multiline">
+  <div class="column is-12-mobile is-7-tablet">
+    <div class="field">
+      <label class="label" for="affiliation">Campus / Role Affiliation</label>
+      <div class="control">
+        <div class="select is-fullwidth">
+          <select id="affiliation" name="affiliation" required>
+            <option value="">Select campus or role…</option>
+            <optgroup label="Philippine Science High School Campuses">
+              <% userAffiliations.filter(a => a.startsWith('PSHS')).forEach(function (campus) { %>
+                <option value="<%= campus %>" <%= selectedAffiliation === campus ? 'selected' : '' %>>
+                  <%= campus %>
+                </option>
+              <% }); %>
+            </optgroup>
+            <optgroup label="Faculty &amp; External Guests">
+              <% userAffiliations.filter(a => !a.startsWith('PSHS')).forEach(function (role) { %>
+                <option value="<%= role %>" <%= selectedAffiliation === role ? 'selected' : '' %>>
+                  <%= role %>
+                </option>
+              <% }); %>
+            </optgroup>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="column is-12-mobile is-5-tablet">
+    <div class="field">
+      <label class="label" for="batch_year">Batch Year (for PSHS students)</label>
+      <div class="control">
+        <input id="batch_year"
+               class="input"
+               type="number"
+               name="batch_year"
+               min="2000"
+               max="2100"
+               step="1"
+               inputmode="numeric"
+               value="<%= currentBatch || '' %>"
+               placeholder="e.g., 2027 (optional for Faculty/Guest)">
+      </div>
+    </div>
+  </div>
+</div>

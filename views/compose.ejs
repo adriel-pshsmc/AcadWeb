@@ -69,6 +69,11 @@
               <p class="help">Deposits publish immediately and earn 2 maker points; accreditation awards the remaining category points.</p>
             </div>
           </div>
+
+          <%- include('partials/affiliation-fields', {
+            selectedAffiliation: (locals.currentUser && currentUser.affiliation) || '',
+            currentBatch: (locals.currentUser && (currentUser.batch_year || currentUser.batch)) || ''
+          }) %>
         </section>
 
         <%# The paper sheet keeps title, abstract, and manuscript controls in a print-sized column. %>

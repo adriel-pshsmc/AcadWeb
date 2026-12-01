@@ -92,12 +92,19 @@
                     </ul>
                   </div>
                 <% } %>
+
                 <form action="/scholar/<%= encodeURIComponent(profile.username) %>/edit" method="post">
                   <div class="field">
                     <label class="label" for="profile-display-name">Display name</label>
                     <input class="input" id="profile-display-name" name="display_name"
                            value="<%= editValues.displayName %>" maxlength="100" required>
                   </div>
+
+                  <%- include('partials/affiliation-fields', {
+                    selectedAffiliation: editValues.affiliation || profile.affiliation || '',
+                    currentBatch: editValues.batchYear || ''
+                  }) %>
+                  
                   <div class="field">
                     <label class="label" for="profile-batch-year">PSHS-MC batch year</label>
                     <input class="input" id="profile-batch-year" name="batch_year" type="number"

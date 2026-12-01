@@ -70,6 +70,7 @@
                        inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
                        autocomplete="one-time-code" required>
               </div>
+              
               <button class="button is-primary" type="submit">Verify email and create account</button>
             </form>
             <form action="/auth/register/resend" method="post" class="mt-4">
@@ -89,12 +90,17 @@
               </div>
             </div>
             <div class="field">
-              <label class="label" for="auth-username">Username</label>
+              <label class="label" for="auth-email">Email</label>
               <div class="control">
-                <input class="input" id="auth-username" name="username" type="text"
-                       value="<%= formValues.username %>" minlength="3" maxlength="30"
-                       pattern="[A-Za-z0-9_]+" autocomplete="username" required>
+                <input class="input" id="auth-email" name="email" type="email"
+                       value="<%= formValues.email %>" maxlength="254" autocomplete="email" required>
               </div>
+            </div>
+
+            <%- include('partials/affiliation-fields', {
+              selectedAffiliation: formValues.affiliation || '',
+              currentBatch: formValues.batchYear || ''
+            }) %>
               <p class="help">Use 3–30 letters, numbers, or underscores.</p>
             </div>
             <div class="field">

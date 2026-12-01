@@ -1,3 +1,26 @@
+// Canonical PSHS campus affiliations shared by repository and forum filters.
+const USER_AFFILIATIONS = Object.freeze([
+  'PSHS - Main Campus (Diliman)',
+  'PSHS - Ilocos Region Campus',
+  'PSHS - Cagayan Valley Campus',
+  'PSHS - Cordillera Administrative Region Campus',
+  'PSHS - Central Luzon Campus',
+  'PSHS - Calabarzon Region Campus',
+  'PSHS - MIMAROPA Region Campus',
+  'PSHS - Bicol Region Campus',
+  'PSHS - Western Visayas Campus',
+  'PSHS - Negros Island Region Campus',
+  'PSHS - Central Visayas Campus',
+  'PSHS - Eastern Visayas Campus',
+  'PSHS - Central Mindanao Campus',
+  'PSHS - Southern Mindanao Campus',
+  'PSHS - SOCCSKSARGEN Region Campus',
+  'PSHS - Caraga Region Campus',
+  'PSHS - Zamboanga Peninsula Region Campus',
+  'Teacher / Faculty',
+  'Outsider / Guest'
+]);
+
 // Canonical PSHS Grades 7–10 subjects shared by repository and forum filters.
 const ACADEMIC_SUBJECTS = [
   'Integrated Science',
