@@ -61,7 +61,7 @@
         </a>
         <div class="navbar-item">
           <form action="/auth/logout" method="post">
-            <button class="button is-text" type="submit">Sign out</button>
+            <button class="button is-text empire-navbar__signout" type="submit">Sign out</button>
           </form>
         </div>
       <% } else { %>
@@ -74,47 +74,29 @@
 
 <%# Toggle both Bulma active states and the accessible expanded state on each burger tap. %>
 <script>
-  document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('.navbar-burger').forEach(function (burger) {
-      burger.addEventListener('click', function () {
-        var target = document.getElementById(burger.dataset.target);
-        if (!target) {
-          console.error('Navbar menu target was not found:', burger.dataset.target);
-          return;
-        }
+  (function () {
+    const burgers = document.querySelectorAll('.navbar-burger');
+    burgers.forEach(function (burger) {
+      if (burger.dataset.navBound === '1') return;
+      burger.dataset.navBound = '1';
 
-        var isActive = burger.classList.toggle('is-active');
-        target.classList.toggle('is-active', isActive);
-        burger.setAttribute('aria-expanded', String(isActive));
+      burger.addEventListener('click', function (event) {
+        event.preventDefault();
+        const targetId = burger.getAttribute('data-target');
+        const nav = burger.closest('nav') || document;
+        const menu = (targetId && document.getElementById(targetId)) || nav.querySelector('.navbar-menu');
+        const isOpen = burger.classList.toggle('is-active');
+        burger.setAttribute('aria-expanded', String(isOpen));
+        if (menu) {
+          menu.classList.toggle('is-active', isOpen);
+          menu.style.display = isOpen ? 'block' : '';
+        }
       });
 
       burger.addEventListener('keydown', function (event) {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           burger.click();
-        }
-      });
-    });
-  });
-
-  (function () {
-    const burgers = document.querySelectorAll('.navbar-burger, [data-target]');
-    burgers.forEach(function (burger) {
-      if (burger.dataset.navBound === '1') return;
-      burger.dataset.navBound = '1';
-
-      burger.addEventListener('click', function (e) {
-        e.preventDefault();
-        const targetId = burger.getAttribute('data-target');
-        const nav = burger.closest('nav') || document;
-        const menu = (targetId && document.getElementById(targetId)) ||
-          nav.querySelector('.navbar-menu');
-
-        const open = burger.classList.toggle('is-active');
-        burger.setAttribute('aria-expanded', String(open));
-        if (menu) {
-          menu.classList.toggle('is-active', open);
-          menu.style.display = open ? 'block' : '';
         }
       });
     });

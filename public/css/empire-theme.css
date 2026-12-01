@@ -34,7 +34,7 @@
   --ink: #F7F1E5;
   --muted: #D0C7B5;
   --accent: #B99A52;
-  --accent-contrast: #B99A52;
+  --accent-contrast: #E2C378;
   --border: #71819B;
   --border-strong: #9A814A;
   --crimson: #FFABB4;
@@ -44,7 +44,7 @@
   --pending: #F3D479;
   --pending-soft: #45371C;
   --focus-ring: #9ACBFF;
-  --shadow-card: 0 0.75rem 2rem rgb(0 0 0 / 24%);
+  --shadow-card: 0 0.75rem 2rem rgb(0 0 0 / 28%);
 }
 
 /* Global defaults align Bulma text, backgrounds, and borders with the selected theme. */
@@ -65,15 +65,20 @@ body,
 .box,
 .card,
 .modal-card,
+.modal-card-head,
+.modal-card-body,
+.modal-card-foot,
 .navbar,
 .dropdown-content,
-.table {
+.table,
+.footer {
   color: var(--ink);
 }
 
 .box,
 .card,
 .modal-card,
+.modal-card-body,
 .dropdown-content,
 .input,
 .textarea,
@@ -84,11 +89,164 @@ body,
   color: var(--ink);
 }
 
-/* Bulma primary actions use Imperial Azure in light mode and luminous gold in dark mode. */
+.modal-card-head,
+.modal-card-foot {
+  background-color: var(--surface-raised);
+  border-color: var(--border);
+}
+
+.modal-card-title {
+  color: var(--ink);
+}
+
+.modal-background {
+  background-color: rgb(6 12 20 / 72%);
+}
+
+/* Bulma utility overrides prevent hardcoded white surfaces or low-contrast grey text. */
+.has-background-white,
+.has-background-white-bis,
+.has-background-white-ter {
+  background-color: var(--surface) !important;
+  color: var(--ink) !important;
+}
+
+.has-background-light {
+  background-color: var(--surface-raised) !important;
+  color: var(--ink) !important;
+}
+
+.has-text-dark,
+.has-text-black,
+.label,
+strong {
+  color: var(--ink);
+}
+
+.has-text-grey,
+.has-text-grey-dark,
+.help {
+  color: var(--muted) !important;
+}
+
+.checkbox,
+.radio {
+  color: var(--ink);
+}
+
+.checkbox:hover,
+.radio:hover {
+  color: var(--accent-contrast);
+}
+
+/* Bulma tags & metadata pills (fixes light-on-white pills next to 'Academic reviewer'). */
+.tag,
+.tag.is-light,
+.tag.is-white {
+  background-color: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.tag.is-info,
+.tag.is-info.is-light {
+  background-color: var(--surface-raised);
+  color: var(--accent-contrast);
+  border: 1px solid var(--accent);
+}
+
+.tag.is-success,
+.tag.is-success.is-light {
+  background-color: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success);
+}
+
+.tag.is-warning,
+.tag.is-warning.is-light {
+  background-color: var(--pending-soft);
+  color: var(--pending);
+  border: 1px solid var(--pending);
+}
+
+.tag.is-danger,
+.tag.is-danger.is-light {
+  background-color: var(--crimson-soft);
+  color: var(--crimson);
+  border: 1px solid var(--crimson);
+}
+
+.tag.is-dark {
+  background-color: var(--ink);
+  color: var(--surface);
+  border: 1px solid var(--border-strong);
+}
+
+[data-theme="dark"] .tag.is-dark {
+  background-color: var(--accent);
+  color: var(--paper);
+}
+
+/* Bulma notifications adapt cleanly to light and dark palettes. */
+.notification,
+.notification.is-light {
+  background-color: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.notification.is-success,
+.notification.is-success.is-light {
+  background-color: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success);
+}
+
+.notification.is-danger,
+.notification.is-danger.is-light {
+  background-color: var(--crimson-soft);
+  color: var(--crimson);
+  border: 1px solid var(--crimson);
+}
+
+.notification.is-warning,
+.notification.is-warning.is-light {
+  background-color: var(--pending-soft);
+  color: var(--pending);
+  border: 1px solid var(--pending);
+}
+
+/* Bulma tables & progress bars */
+.table th,
+.table td {
+  color: var(--ink);
+  border-color: var(--border);
+}
+
+.table.is-striped tbody tr:not(.is-selected):nth-child(even) {
+  background-color: var(--surface-raised);
+}
+
+.table.is-hoverable tbody tr:not(.is-selected):hover {
+  background-color: var(--surface-raised);
+}
+
+.progress::-webkit-progress-bar {
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border);
+}
+
+/* Bulma primary and secondary actions maintain high contrast in both modes. */
 .button.is-primary {
   border-color: var(--accent-contrast);
   background-color: var(--accent-contrast);
   color: var(--surface);
+  font-weight: 600;
+}
+
+[data-theme="dark"] .button.is-primary {
+  color: var(--paper);
 }
 
 .button.is-primary:hover,
@@ -97,27 +255,86 @@ body,
   color: var(--surface);
 }
 
-.button.is-light {
+[data-theme="dark"] .button.is-primary:hover,
+[data-theme="dark"] .button.is-primary.is-hovered {
+  color: var(--paper);
+}
+
+.button.is-light,
+.button.is-white {
   border-color: var(--border);
+  background-color: var(--surface-raised);
+  color: var(--ink);
+}
+
+.button.is-light:hover,
+.button.is-light.is-hovered,
+.button.is-white:hover {
+  border-color: var(--accent);
+  background-color: var(--surface);
+  color: var(--accent-contrast);
+}
+
+.button.is-outlined {
+  border-color: var(--border-strong);
+  background-color: transparent;
+  color: var(--ink);
+}
+
+.button.is-outlined:hover {
+  border-color: var(--accent);
   background-color: var(--surface-raised);
   color: var(--accent-contrast);
 }
 
-.button.is-light:hover,
-.button.is-light.is-hovered {
+.button.is-danger.is-light,
+.button.is-danger.is-outlined {
+  border-color: var(--crimson);
+  background-color: var(--crimson-soft);
+  color: var(--crimson);
+}
+
+.button.is-danger.is-light:hover,
+.button.is-danger.is-outlined:hover {
+  filter: brightness(0.95);
+  color: var(--crimson);
+}
+
+.button.is-link.is-light {
   border-color: var(--accent);
-  background-color: var(--surface);
+  background-color: var(--surface-raised);
+  color: var(--accent-contrast);
+}
+
+.button.is-text,
+.empire-navbar__signout {
+  background-color: transparent;
+  border-color: transparent;
   color: var(--ink);
+  text-decoration: none;
+}
+
+.button.is-text:hover,
+.empire-navbar__signout:hover {
+  background-color: var(--surface-raised);
+  color: var(--accent-contrast);
 }
 
 .select:not(.is-multiple):not(.is-loading)::after {
   border-color: var(--accent-contrast);
 }
 
+.input:focus,
+.textarea:focus,
+.select select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.125em rgb(185 154 82 / 25%);
+}
+
 .input::placeholder,
 .textarea::placeholder {
   color: var(--muted);
-  opacity: 0.8;
+  opacity: 0.85;
 }
 
 a {
@@ -220,7 +437,8 @@ pre,
   font-size: clamp(1.7rem, 1.05rem + 2.7vw, 3.25rem);
 }
 
-.empire-header__institution {
+.empire-header__institution,
+.eyebrow {
   margin-top: 0.25rem;
   color: var(--muted);
   font-size: 0.9rem;
@@ -228,7 +446,7 @@ pre,
   text-transform: uppercase;
 }
 
-/* Empire navigation inherits the theme palette and keeps Bulma's mobile menu legible. */
+/* Empire navigation and footer inherit the theme palette cleanly. */
 .empire-navbar {
   border-bottom: 3px double var(--border-strong);
   background: var(--surface);
@@ -237,6 +455,7 @@ pre,
 .empire-navbar .navbar-menu,
 .empire-navbar .navbar-dropdown {
   background: var(--surface);
+  border-color: var(--border);
 }
 
 .empire-navbar .navbar-item,
@@ -245,13 +464,31 @@ pre,
 }
 
 .empire-navbar .navbar-item:hover,
-.empire-navbar .navbar-link:hover {
+.empire-navbar .navbar-item:focus,
+.empire-navbar .navbar-link:hover,
+.empire-navbar .navbar-link:focus {
   background: var(--surface-raised);
   color: var(--accent-contrast);
 }
 
 .empire-navbar .navbar-burger span {
   background-color: var(--ink);
+}
+
+.empire-footer {
+  border-top: 3px double var(--border-strong);
+  background-color: var(--surface);
+  color: var(--ink);
+}
+
+.empire-footer p,
+.empire-footer li {
+  color: var(--muted);
+}
+
+.empire-footer strong,
+.empire-footer .title {
+  color: var(--ink);
 }
 
 /* Double rules and restrained card framing provide the classical journal structure. */
@@ -435,6 +672,7 @@ pre,
 .composer-mode-row .button:hover,
 .composer-mode-row .button.is-selected {
   border-color: var(--accent);
+  background: var(--surface-raised);
   color: var(--accent-contrast);
 }
 
@@ -610,6 +848,7 @@ pre,
 
 .paper-detail-tabs ul {
   flex-wrap: nowrap;
+  border-bottom-color: var(--border);
 }
 
 .paper-detail-tabs li {
@@ -620,6 +859,7 @@ pre,
   height: 100%;
   padding: 0.65rem 0.9rem;
   border: 1px solid transparent;
+  border-bottom-color: var(--border);
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -627,11 +867,17 @@ pre,
   cursor: pointer;
 }
 
+.paper-detail-tabs li button:hover {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
 .paper-detail-tabs li button[aria-selected="true"] {
   border-color: var(--border);
   border-bottom-color: var(--surface);
   background: var(--surface);
   color: var(--accent-contrast);
+  font-weight: 600;
 }
 
 .paper-thumbnail {
@@ -643,10 +889,14 @@ pre,
 }
 
 .paper-media-frame {
+  position: relative;
   width: min(100%, 816px);
-  aspect-ratio: 8.5 / 11;
+  aspect-ratio: 3 / 4;
+  max-height: 78vh;
   margin: 0 auto 1.5rem;
   border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
   background: var(--surface-raised);
 }
 
@@ -654,6 +904,7 @@ pre,
   width: 100%;
   height: 100%;
   border: 0;
+  display: block;
 }
 
 .paper-media-player {
@@ -661,13 +912,19 @@ pre,
   width: 100%;
   max-height: 70vh;
   margin-block: 1rem;
-  background: #000;
+  background: var(--paper);
 }
 
 .paper-markdown-source {
   max-height: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+
+.paper-comment-replies {
+  border-inline-start: 2px solid var(--border);
 }
 
 .paper-review-list,
@@ -1091,6 +1348,7 @@ pre,
 
 .panel-org-tag {
   border: 1px double var(--accent);
+  background-color: var(--surface-raised);
   color: var(--accent-contrast);
 }
 
@@ -1100,7 +1358,7 @@ pre,
 
 .panel-org-tag--available {
   border-style: dotted;
-  opacity: 0.72;
+  opacity: 0.78;
 }
 
 .panel-docket-list {
@@ -1204,11 +1462,11 @@ pre,
   flex: 0 0 108px;
   width: 108px;
   height: 144px;
-  border: 1px solid rgba(128, 128, 128, 0.35);
+  border: 1px solid var(--border);
   border-radius: 4px;
   overflow: hidden;
-  background: #f8f7f3;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
   display: block;
   text-decoration: none;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
@@ -1216,7 +1474,7 @@ pre,
 
 .paper-sprite:hover {
   transform: translateY(-2px);
-  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.14);
+  border-color: var(--accent);
 }
 
 .paper-sprite__img,
@@ -1241,8 +1499,8 @@ pre,
   flex-direction: column;
   justify-content: space-between;
   padding: 0.6rem;
-  background: linear-gradient(160deg, #faf9f5 0%, #ece8dc 100%);
-  color: #1f2937;
+  background: linear-gradient(160deg, var(--surface) 0%, var(--surface-raised) 100%);
+  color: var(--ink);
   transition: opacity 0.2s ease;
 }
 
@@ -1258,8 +1516,12 @@ pre,
   letter-spacing: 0.08em;
   padding: 0.15rem 0.4rem;
   border-radius: 3px;
-  background: #1a365d;
-  color: #ffffff;
+  background: var(--accent-contrast);
+  color: var(--surface);
+}
+
+[data-theme="dark"] .paper-sprite__ext {
+  color: var(--paper);
 }
 
 .paper-sprite__disc {
@@ -1267,7 +1529,7 @@ pre,
   font-weight: 600;
   line-height: 1.25;
   word-break: break-word;
-  color: #374151;
+  color: var(--muted);
 }
 
 @media (max-width: 600px) {
@@ -1278,16 +1540,66 @@ pre,
   }
 }
 
-/* Small screens stack the symmetric header and let controls/cards use the full viewport. */
+/* ==========================================================================
+   Mobile-First Responsive Audit Fixes
+   ========================================================================== */
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+img,
+svg,
+video,
+audio,
+canvas,
+iframe,
+object,
+embed {
+  max-width: 100%;
+}
+
+.citation-block pre,
+.citation-block code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+
+.paper-detail-tabs ul {
+  flex-wrap: wrap;
+}
+
 @media screen and (max-width: 768px) {
+  .section {
+    padding: 1.5rem 1rem;
+  }
+
   .home-search-form,
   .forum-filter-form,
   .forum-directory-grid {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .home-search-query,
+  .home-search-discipline,
+  .home-search-submit {
+    width: 100%;
+  }
+
+  .home-feed-grid {
+    grid-template-columns: 1fr !important;
+    gap: 1rem;
   }
 
   .home-feed-card {
     grid-template-columns: minmax(0, 1fr);
+    padding: 0.9rem;
   }
 
   .home-feed-card__media {
@@ -1319,6 +1631,8 @@ pre,
     grid-row: 1;
     grid-column: 1;
     justify-self: start;
+    width: 44px;
+    height: 44px;
   }
 
   .empire-header__title,
@@ -1326,13 +1640,23 @@ pre,
     grid-column: 1 / -1;
   }
 
-  .empire-header__title {
+  .empire-header__title,
+  .home-search-header .title {
     grid-row: 2;
+    font-size: 1.5rem !important;
+    line-height: 1.25;
   }
 
   .empire-header__institution {
     grid-row: 3;
     font-size: 0.75rem;
+  }
+
+  .home-search-header {
+    display: flex !important;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
   }
 
   .empire-card,
@@ -1370,6 +1694,70 @@ pre,
   .composer-mode-row > .button {
     flex: 1 1 100%;
   }
+
+  .paper-media-frame {
+    aspect-ratio: auto;
+    height: 62vh;
+    min-height: 360px;
+  }
+}
+
+/* Rendered Markdown & KaTeX typography */
+.rendered-markdown {
+  font-family: inherit;
+  font-size: 0.98rem;
+  line-height: 1.65;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.rendered-markdown p:not(:last-child),
+.rendered-markdown ul:not(:last-child),
+.rendered-markdown ol:not(:last-child),
+.rendered-markdown pre:not(:last-child),
+.rendered-markdown blockquote:not(:last-child) {
+  margin-bottom: 0.75rem;
+}
+
+.rendered-markdown ul,
+.rendered-markdown ol {
+  padding-left: 1.4rem;
+}
+
+.rendered-markdown ul {
+  list-style: disc;
+}
+
+.rendered-markdown ol {
+  list-style: decimal;
+}
+
+.rendered-markdown blockquote {
+  border-left: 3px solid var(--border-strong);
+  padding-left: 0.85rem;
+  color: var(--muted);
+}
+
+.rendered-markdown code {
+  font-size: 0.88em;
+  padding: 0.12rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.rendered-markdown pre code {
+  display: block;
+  padding: 0.75rem;
+  border: 0;
+  overflow-x: auto;
+}
+
+.rendered-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.35rem 0;
 }
 
 /* Print only the manuscript cleanly; navigation, editing controls, and sidebars are omitted. */
@@ -1379,6 +1767,7 @@ pre,
     color-scheme: light;
     --paper: #FFFFFF;
     --surface: #FFFFFF;
+    --surface-raised: #F3F4F6;
     --ink: #111827;
     --muted: #374151;
     --border: #9CA3AF;
@@ -1473,192 +1862,4 @@ pre,
     color: inherit;
     text-decoration: none;
   }
-}
-
-/* ==========================================================================
-   Mobile-First Responsive Audit Fixes
-   ========================================================================== */
-
-html,
-body {
-  max-width: 100%;
-  overflow-x: hidden;
-}
-
-img,
-svg,
-video,
-audio,
-canvas,
-iframe,
-object,
-embed {
-  max-width: 100%;
-}
-
-/* Prevent long LaTeX, BibTeX, or markdown lines from blowing out card widths */
-.paper-markdown-source,
-.citation-block pre,
-.citation-block code {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  max-width: 100%;
-}
-
-/* Fluid responsive PDF & media viewer on paper-detail.ejs */
-.paper-media-frame {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 3 / 4;
-  max-height: 78vh;
-  border: 1px solid rgba(128, 128, 128, 0.3);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.paper-media-frame iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  display: block;
-}
-
-/* Allow filter pills, card badges, and paper tabs to wrap cleanly on phones */
-.filter-pills,
-.home-card-badges,
-.home-card-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-}
-
-.paper-detail-tabs ul {
-  flex-wrap: wrap;
-}
-
-@media (max-width: 768px) {
-  .section {
-    padding: 1.5rem 1rem;
-  }
-
-  /* Stack the Empire header seal above the title on narrow viewports */
-  .empire-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.75rem;
-  }
-
-  .empire-header__seal {
-    width: 44px;
-    height: 44px;
-  }
-
-  .empire-header__title,
-  .home-search-header .title {
-    font-size: 1.5rem !important;
-    line-height: 1.25;
-  }
-
-  /* Stack homepage search bar inputs vertically at 100% width */
-  .home-search-form {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-
-  .home-search-query,
-  .home-search-discipline,
-  .home-search-submit {
-    width: 100%;
-  }
-
-  /* Single-column live stream cards on mobile */
-  .home-feed-grid {
-    grid-template-columns: 1fr !important;
-    gap: 1rem;
-  }
-
-  .home-feed-card {
-    flex-direction: row;
-    align-items: flex-start;
-    gap: 0.85rem;
-    padding: 0.9rem;
-  }
-
-  .home-feed-card__content {
-    min-width: 0;
-    flex: 1;
-  }
-
-  /* Keep embedded PDF height comfortable on mobile screens */
-  .paper-media-frame {
-    aspect-ratio: auto;
-    height: 62vh;
-    min-height: 360px;
-  }
-}
-
-@media (max-width: 768px) {
-  .home-search-header {
-    display: flex !important;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-  }
-}
-
-/* Rendered Markdown & KaTeX typography */
-.rendered-markdown {
-  font-family: inherit;
-  font-size: 0.98rem;
-  line-height: 1.65;
-  color: inherit;
-  word-break: break-word;
-}
-
-.rendered-markdown p:not(:last-child),
-.rendered-markdown ul:not(:last-child),
-.rendered-markdown ol:not(:last-child),
-.rendered-markdown pre:not(:last-child),
-.rendered-markdown blockquote:not(:last-child) {
-  margin-bottom: 0.75rem;
-}
-
-.rendered-markdown ul,
-.rendered-markdown ol {
-  padding-left: 1.4rem;
-}
-
-.rendered-markdown ul {
-  list-style: disc;
-}
-
-.rendered-markdown ol {
-  list-style: decimal;
-}
-
-.rendered-markdown blockquote {
-  border-left: 3px solid rgba(128, 128, 128, 0.45);
-  padding-left: 0.85rem;
-  opacity: 0.9;
-}
-
-.rendered-markdown code {
-  font-size: 0.88em;
-  padding: 0.12rem 0.35rem;
-  border-radius: 4px;
-  background: rgba(128, 128, 128, 0.14);
-}
-
-.rendered-markdown pre code {
-  display: block;
-  padding: 0.75rem;
-  overflow-x: auto;
-}
-
-.rendered-markdown .katex-display {
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 0.35rem 0;
 }
