@@ -1,11 +1,33 @@
 'use strict';
 
 // Use the shared material labels and the panel's established organization tags.
+const taxonomy = require('../config/taxonomy');
 const {
   MATERIAL_CATEGORIES,
   ACADEMIC_SUBJECTS,
   INTERNATIONAL_OLYMPIADS
-} = require('../config/taxonomy');
+} = taxonomy;
+const USER_AFFILIATIONS = taxonomy.USER_AFFILIATIONS || Object.freeze([
+  'PSHS - Main Campus (Diliman)',
+  'PSHS - Ilocos Region Campus',
+  'PSHS - Cagayan Valley Campus',
+  'PSHS - Cordillera Administrative Region Campus',
+  'PSHS - Central Luzon Campus',
+  'PSHS - Calabarzon Region Campus',
+  'PSHS - MIMAROPA Region Campus',
+  'PSHS - Bicol Region Campus',
+  'PSHS - Western Visayas Campus',
+  'PSHS - Central Visayas Campus',
+  'PSHS - Eastern Visayas Campus',
+  'PSHS - Negros Island Region Campus',
+  'PSHS - Central Mindanao Campus',
+  'PSHS - Southern Mindanao Campus',
+  'PSHS - SOCCSKSARGEN Region Campus',
+  'PSHS - Caraga Region Campus',
+  'PSHS - Zamboanga Peninsula Region Campus',
+  'Teacher / Faculty',
+  'Outsider / Guest'
+]);
 const { calculateMakerPoints } = require('../utils/pointsEngine');
 const PANEL_ORG_TAGS = Object.freeze([
   'MTP',
@@ -69,15 +91,15 @@ function getAffiliations(profile) {
   if (stored.length > 0) {
     return Array.from(new Set(stored));
   }
-  return typeof profile.affiliation === 'string' && profile.affiliation.trim()
-    ? [profile.affiliation.trim()]
-    : [];
+  return [];
 }
 
 function getEditableValues(profile) {
+  const numericBatch = Number(profile.batch_year);
   return {
     displayName: profile.display_name || '',
-    batchYear: profile.batch_year || '',
+    affiliation: profile.affiliation || '',
+    batchYear: numericBatch >= 2000 && numericBatch <= 2100 ? String(numericBatch) : '',
     affiliationsText: getAffiliations(profile).join('\n'),
     subjectInterests: readStoredList(profile.subject_interests),
     cvBio: profile.cv_bio || ''
@@ -171,16 +193,22 @@ async function renderProfile(req, res, db, profile, options) {
     .filter((tier) => Number(tier.min_points) <= makerPoints)
     .pop() || null;
 
+  const normalizedProfile = {
+    ...profile,
+    batch_year: Number(profile.batch_year) >= 2000 ? Number(profile.batch_year) : null
+  };
+
   return res.render('profile', {
-    profile,
+    profile: normalizedProfile,
     isOwner,
-    affiliations: getAffiliations(profile),
-    subjectInterests: readStoredList(profile.subject_interests),
+    affiliations: getAffiliations(normalizedProfile),
+    subjectInterests: readStoredList(normalizedProfile.subject_interests),
     subjectInterestOptions: SUBJECT_INTERESTS,
-    editValues: options.editValues || getEditableValues(profile),
+    userAffiliations: USER_AFFILIATIONS,
+    editValues: options.editValues || getEditableValues(normalizedProfile),
     profileErrors: options.profileErrors || [],
     profileUpdated: options.profileUpdated || false,
-    panelOrgTags: getPanelOrgTags(profile.org_tags),
+    panelOrgTags: getPanelOrgTags(normalizedProfile.org_tags),
     academicPapers,
     olympiadPapers,
     makerLadder: buildLadder(
@@ -189,8 +217,8 @@ async function renderProfile(req, res, db, profile, options) {
       makerTiers
     ),
     proofreaderLadder: buildLadder(
-      Number(profile.proofreader_points),
-      profile.current_proofreader_title,
+      Number(normalizedProfile.proofreader_points),
+      normalizedProfile.current_proofreader_title,
       proofreaderTiers
     ),
     bioErrors: options.bioErrors || [],
@@ -331,6 +359,9 @@ async function updateProfile(req, res, next) {
     const displayName = body && typeof body.display_name === 'string'
       ? body.display_name.trim()
       : '';
+    const affiliation = body && typeof body.affiliation === 'string'
+      ? body.affiliation.trim()
+      : '';
     const batchYear = body && typeof body.batch_year === 'string'
       ? body.batch_year.trim()
       : '';
@@ -352,7 +383,15 @@ async function updateProfile(req, res, next) {
     if (!displayName || displayName.length > 100) {
       errors.push('Display name is required and must be 100 characters or fewer.');
     }
-    if (!/^\d{4}$/.test(batchYear) || Number(batchYear) < 2000 || Number(batchYear) > 2100) {
+    if (!USER_AFFILIATIONS.includes(affiliation)) {
+      errors.push('Select a valid campus or role affiliation.');
+    }
+    const isPshsStudent = affiliation.startsWith('PSHS');
+    if (batchYear === '') {
+      if (isPshsStudent) {
+        errors.push('Enter a four-digit PSHS batch year.');
+      }
+    } else if (!/^\d{4}$/.test(batchYear) || Number(batchYear) < 2000 || Number(batchYear) > 2100) {
       errors.push('Batch year must be between 2000 and 2100.');
     }
     if (affiliationsRaw === null) {
@@ -372,6 +411,7 @@ async function updateProfile(req, res, next) {
 
     const editValues = {
       displayName,
+      affiliation,
       batchYear,
       affiliationsText: typeof body?.affiliations === 'string' ? body.affiliations : '',
       subjectInterests: subjectInterests.filter((item) => typeof item === 'string'),
@@ -387,6 +427,8 @@ async function updateProfile(req, res, next) {
 
     const uniqueAffiliations = Array.from(new Set(affiliations));
     const uniqueInterests = Array.from(new Set(subjectInterests));
+    const storedBatchYear = batchYear !== '' ? Number(batchYear) : 0;
+
     const update = await db.execute({
       sql: `
         UPDATE users
@@ -396,8 +438,8 @@ async function updateProfile(req, res, next) {
       `,
       args: [
         displayName,
-        Number(batchYear),
-        uniqueAffiliations[0] || null,
+        storedBatchYear,
+        affiliation,
         JSON.stringify(uniqueAffiliations),
         JSON.stringify(uniqueInterests),
         cvBio || null,
@@ -408,6 +450,8 @@ async function updateProfile(req, res, next) {
       throw new Error(`Scholar profile update did not affect scholar ${profile.id}.`);
     }
     req.session.user.display_name = displayName;
+    req.session.user.affiliation = affiliation;
+    req.session.user.batch_year = storedBatchYear >= 2000 ? storedBatchYear : null;
     return res.redirect(303, `/scholar/${encodeURIComponent(profile.username)}?profile=updated`);
   } catch (error) {
     return next(error);

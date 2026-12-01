@@ -4,7 +4,30 @@
 // timing-safe password verification.
 const crypto = require('node:crypto');
 const nodemailer = require('nodemailer');
-const { ACADEMIC_SUBJECTS, INTERNATIONAL_OLYMPIADS } = require('../config/taxonomy');
+const taxonomy = require('../config/taxonomy');
+
+const { ACADEMIC_SUBJECTS, INTERNATIONAL_OLYMPIADS } = taxonomy;
+const USER_AFFILIATIONS = taxonomy.USER_AFFILIATIONS || Object.freeze([
+  'PSHS - Main Campus (Diliman)',
+  'PSHS - Ilocos Region Campus',
+  'PSHS - Cagayan Valley Campus',
+  'PSHS - Cordillera Administrative Region Campus',
+  'PSHS - Central Luzon Campus',
+  'PSHS - Calabarzon Region Campus',
+  'PSHS - MIMAROPA Region Campus',
+  'PSHS - Bicol Region Campus',
+  'PSHS - Western Visayas Campus',
+  'PSHS - Central Visayas Campus',
+  'PSHS - Eastern Visayas Campus',
+  'PSHS - Negros Island Region Campus',
+  'PSHS - Central Mindanao Campus',
+  'PSHS - Southern Mindanao Campus',
+  'PSHS - SOCCSKSARGEN Region Campus',
+  'PSHS - Caraga Region Campus',
+  'PSHS - Zamboanga Peninsula Region Campus',
+  'Teacher / Faculty',
+  'Outsider / Guest'
+]);
 
 // Offer only known PSHS-MC training groups; this never grants committee roles.
 const ORG_TAG_OPTIONS = Object.freeze([
@@ -70,6 +93,7 @@ function validateRegistrationInput(body) {
     displayName: '',
     username: '',
     email: '',
+    affiliation: '',
     batchYear: '',
     affiliations: [],
     affiliationsText: '',
@@ -107,12 +131,29 @@ function validateRegistrationInput(body) {
     values.email = body.email.trim().toLowerCase();
   }
 
-  if (typeof body.batch_year !== 'string' || !/^\d{4}$/.test(body.batch_year)) {
-    errors.push('Enter a four-digit PSHS-MC batch year.');
-  } else if (Number(body.batch_year) < 2000 || Number(body.batch_year) > 2100) {
+  const submittedAffiliation = typeof body.affiliation === 'string'
+    ? body.affiliation.trim()
+    : '';
+  if (!USER_AFFILIATIONS.includes(submittedAffiliation)) {
+    errors.push('Select a valid campus or role affiliation.');
+  } else {
+    values.affiliation = submittedAffiliation;
+  }
+
+  const rawBatch = typeof body.batch_year === 'string' ? body.batch_year.trim() : '';
+  const isPshsStudent = values.affiliation.startsWith('PSHS');
+  if (rawBatch === '') {
+    if (isPshsStudent) {
+      errors.push('Enter a four-digit PSHS batch year.');
+    } else {
+      values.batchYear = null;
+    }
+  } else if (!/^\d{4}$/.test(rawBatch)) {
+    errors.push('Enter a four-digit batch year.');
+  } else if (Number(rawBatch) < 2000 || Number(rawBatch) > 2100) {
     errors.push('Batch year must be between 2000 and 2100.');
   } else {
-    values.batchYear = Number(body.batch_year);
+    values.batchYear = Number(rawBatch);
   }
 
   const rawAffiliations = body.affiliations === undefined || body.affiliations === ''
@@ -238,7 +279,8 @@ function renderAuthPage(res, mode, values, errors, statusCode) {
     formValues: values,
     errors,
     orgTagOptions: ORG_TAG_OPTIONS,
-    subjectInterests: SUBJECT_INTERESTS
+    subjectInterests: SUBJECT_INTERESTS,
+    userAffiliations: USER_AFFILIATIONS
   });
 }
 
@@ -300,7 +342,9 @@ async function establishSession(req, res, user) {
     id: Number(user.id),
     username: user.username,
     display_name: user.display_name,
-    role: user.role
+    role: user.role,
+    affiliation: user.affiliation || null,
+    batch_year: user.batch_year ? Number(user.batch_year) : null
   };
   await new Promise((resolve, reject) => {
     req.session.save((error) => error ? reject(error) : resolve());
@@ -355,6 +399,7 @@ function showRegister(req, res) {
     displayName: '',
     username: '',
     email: '',
+    affiliation: '',
     batchYear: '',
     affiliations: [],
     affiliationsText: '',
@@ -367,6 +412,7 @@ function showRegister(req, res) {
 function registrationFormValues(input) {
   return {
     ...input.values,
+    batchYear: input.values.batchYear ?? '',
     affiliationsText: input.values.affiliations.join('\n')
   };
 }
@@ -478,8 +524,8 @@ async function register(req, res, next) {
         input.values.displayName,
         input.values.email,
         hashPassword(input.password),
-        input.values.batchYear,
-        input.values.affiliations[0] || null,
+        input.values.batchYear ?? 0,
+        input.values.affiliation,
         JSON.stringify(input.values.affiliations),
         input.values.orgTags.join(','),
         JSON.stringify(input.values.subjectInterests),
@@ -553,6 +599,7 @@ async function verifyRegistration(req, res, next) {
         displayName: '',
         username: '',
         email,
+        affiliation: '',
         batchYear: '',
         affiliations: [],
         orgTags: [],
@@ -593,6 +640,8 @@ async function verifyRegistration(req, res, next) {
       ], 400);
     }
 
+    const storedBatchYear = Number(pending.batch_year) >= 2000 ? Number(pending.batch_year) : 0;
+
     const insert = await transaction.execute({
       sql: `
         INSERT INTO users
@@ -605,7 +654,7 @@ async function verifyRegistration(req, res, next) {
         pending.display_name,
         pending.email,
         pending.password_hash,
-        pending.batch_year,
+        storedBatchYear,
         pending.affiliation,
         pending.affiliations,
         pending.org_tags,
@@ -643,6 +692,7 @@ async function verifyRegistration(req, res, next) {
         displayName: '',
         username: '',
         email,
+        affiliation: '',
         batchYear: '',
         affiliations: [],
         orgTags: [],
@@ -700,6 +750,7 @@ async function resendVerification(req, res, next) {
         displayName: '',
         username: '',
         email,
+        affiliation: '',
         batchYear: '',
         affiliations: [],
         orgTags: [],

@@ -10,9 +10,32 @@ const {
   discardUploadedBlobs,
   removeStoredBlob
 } = require('../utils/blobStorage');
+const taxonomy = require('../config/taxonomy');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { del } = require('@vercel/blob');
+
+const USER_AFFILIATIONS = taxonomy.USER_AFFILIATIONS || Object.freeze([
+  'PSHS - Main Campus (Diliman)',
+  'PSHS - Ilocos Region Campus',
+  'PSHS - Cagayan Valley Campus',
+  'PSHS - Cordillera Administrative Region Campus',
+  'PSHS - Central Luzon Campus',
+  'PSHS - Calabarzon Region Campus',
+  'PSHS - MIMAROPA Region Campus',
+  'PSHS - Bicol Region Campus',
+  'PSHS - Western Visayas Campus',
+  'PSHS - Central Visayas Campus',
+  'PSHS - Eastern Visayas Campus',
+  'PSHS - Negros Island Region Campus',
+  'PSHS - Central Mindanao Campus',
+  'PSHS - Southern Mindanao Campus',
+  'PSHS - SOCCSKSARGEN Region Campus',
+  'PSHS - Caraga Region Campus',
+  'PSHS - Zamboanga Peninsula Region Campus',
+  'Teacher / Faculty',
+  'Outsider / Guest'
+]);
 
 // Read the shared asynchronous libSQL connection supplied by app.js.
 function getDatabase(req) {
@@ -34,6 +57,7 @@ function readPaperId(req, res) {
 }
 
 let commentSchemaChecked = false;
+let paperAffiliationSchemaChecked = false;
 
 // Ensure parent_comment_id exists on live Turso databases even before init-db is re-run.
 async function ensureCommentParentColumn(db) {
@@ -49,6 +73,27 @@ async function ensureCommentParentColumn(db) {
     });
   }
   commentSchemaChecked = true;
+}
+
+// Ensure affiliation and batch_year exist on live Turso papers table.
+async function ensurePaperAffiliationColumns(db) {
+  if (paperAffiliationSchemaChecked) {
+    return;
+  }
+  const info = await db.execute({ sql: 'PRAGMA table_info(papers)', args: [] });
+  if (!info.rows.some((column) => column.name === 'affiliation')) {
+    await db.execute({
+      sql: 'ALTER TABLE papers ADD COLUMN affiliation TEXT',
+      args: []
+    });
+  }
+  if (!info.rows.some((column) => column.name === 'batch_year')) {
+    await db.execute({
+      sql: 'ALTER TABLE papers ADD COLUMN batch_year INTEGER',
+      args: []
+    });
+  }
+  paperAffiliationSchemaChecked = true;
 }
 
 // Parse and validate a comment ID parameter from the route URL.
@@ -148,8 +193,28 @@ function buildCitations(paper) {
 }
 
 // Render the upload form with taxonomy and branding locals already provided by app.js.
-function showCompose(req, res) {
-  return res.render('compose');
+async function showCompose(req, res, next) {
+  try {
+    let currentUser = req.session && req.session.user ? { ...req.session.user } : null;
+    if (currentUser && !currentUser.affiliation) {
+      const db = getDatabase(req);
+      const userResult = await db.execute({
+        sql: 'SELECT affiliation, batch_year FROM users WHERE id = ? LIMIT 1',
+        args: [currentUser.id]
+      });
+      const row = userResult.rows[0];
+      if (row) {
+        currentUser.affiliation = row.affiliation || '';
+        currentUser.batch_year = Number(row.batch_year) >= 2000 ? Number(row.batch_year) : '';
+      }
+    }
+    return res.render('compose', {
+      currentUser,
+      userAffiliations: USER_AFFILIATIONS
+    });
+  } catch (error) {
+    return next(error);
+  }
 }
 
 // Publish the validated manuscript immediately and award its publication points.
@@ -167,10 +232,43 @@ async function createPaper(req, res, next) {
     return res.status(400).type('text').send('Add manuscript text, a document, or media before submitting.');
   }
 
+  const submittedAffiliation = typeof req.body.affiliation === 'string'
+    ? req.body.affiliation.trim()
+    : '';
+  const rawBatchYear = typeof req.body.batch_year === 'string'
+    ? req.body.batch_year.trim()
+    : '';
+
+  if (submittedAffiliation && !USER_AFFILIATIONS.includes(submittedAffiliation)) {
+    return res.status(400).type('text').send('Select a valid campus or role affiliation.');
+  }
+  if (rawBatchYear !== '' &&
+      (!/^\d{4}$/.test(rawBatchYear) || Number(rawBatchYear) < 2000 || Number(rawBatchYear) > 2100)) {
+    return res.status(400).type('text').send('Batch year must be a four-digit year between 2000 and 2100.');
+  }
+
   const uploadedBlobUrls = [];
   const isAnonymous = req.body.is_anonymous === true;
   let transaction;
   try {
+    const db = getDatabase(req);
+    await ensurePaperAffiliationColumns(db);
+
+    let affiliation = submittedAffiliation || null;
+    let batchYear = rawBatchYear !== '' ? Number(rawBatchYear) : null;
+    if (!affiliation) {
+      const authorRow = await db.execute({
+        sql: 'SELECT affiliation, batch_year FROM users WHERE id = ? LIMIT 1',
+        args: [req.session.user.id]
+      });
+      if (authorRow.rows[0]) {
+        affiliation = authorRow.rows[0].affiliation || null;
+        if (batchYear === null && Number(authorRow.rows[0].batch_year) >= 2000) {
+          batchYear = Number(authorRow.rows[0].batch_year);
+        }
+      }
+    }
+
     const document = await getUploadReference(
       req,
       'document_file',
@@ -185,15 +283,14 @@ async function createPaper(req, res, next) {
       uploadedBlobUrls
     );
     const images = await uploadBlobFiles(imageFiles, 'paper-images', uploadedBlobUrls);
-    const db = getDatabase(req);
     transaction = await db.transaction('write');
     const result = await transaction.execute({
       sql: `
         INSERT INTO papers
           (author_id, title, abstract, body_markdown, track, category, discipline,
-           file_path, file_type, media_path, media_type, thumbnail_path,
-           review_status, is_anonymous, anon_alias)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_panel', ?, ?)
+           affiliation, batch_year, file_path, file_type, media_path, media_type,
+           thumbnail_path, review_status, is_anonymous, anon_alias)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_panel', ?, ?)
       `,
       args: [
         req.session.user.id,
@@ -203,6 +300,8 @@ async function createPaper(req, res, next) {
         req.body.track,
         req.body.category,
         req.body.discipline,
+        affiliation,
+        batchYear,
         document.path,
         document.type,
         media.path,
@@ -244,9 +343,12 @@ async function showPaper(req, res, next) {
 
   try {
     const db = getDatabase(req);
+    await ensurePaperAffiliationColumns(db);
     const paperResult = await db.execute({
       sql: `
         SELECT p.*,
+               COALESCE(p.affiliation, author.affiliation) AS affiliation,
+               COALESCE(p.batch_year, CASE WHEN author.batch_year >= 2000 THEN author.batch_year ELSE NULL END) AS batch_year,
                CASE WHEN p.is_anonymous = 1
                  THEN COALESCE(p.anon_alias, 'Anonymous Scholar')
                  ELSE author.display_name
