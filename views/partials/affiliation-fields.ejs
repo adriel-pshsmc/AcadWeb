@@ -1,74 +1,100 @@
 <%
-  const affiliationsList = (Array.isArray(locals.userAffiliations) && locals.userAffiliations.length > 0)
+  const fallbackAffiliations = [
+    'PSHS - Main Campus (Diliman)',
+    'PSHS - Ilocos Region Campus',
+    'PSHS - Cagayan Valley Campus',
+    'PSHS - Cordillera Administrative Region Campus',
+    'PSHS - Central Luzon Campus',
+    'PSHS - Calabarzon Region Campus',
+    'PSHS - MIMAROPA Region Campus',
+    'PSHS - Bicol Region Campus',
+    'PSHS - Western Visayas Campus',
+    'PSHS - Central Visayas Campus',
+    'PSHS - Eastern Visayas Campus',
+    'PSHS - Negros Island Region Campus',
+    'PSHS - Central Mindanao Campus',
+    'PSHS - Southern Mindanao Campus',
+    'PSHS - SOCCSKSARGEN Region Campus',
+    'PSHS - Caraga Region Campus',
+    'PSHS - Zamboanga Peninsula Region Campus',
+    'Teacher / Faculty',
+    'Outsider / Guest'
+  ];
+  const affiliationOptions = (locals.userAffiliations && locals.userAffiliations.length > 0)
     ? locals.userAffiliations
-    : [
-        'PSHS - Main Campus (Diliman)',
-        'PSHS - Ilocos Region Campus',
-        'PSHS - Cagayan Valley Campus',
-        'PSHS - Cordillera Administrative Region Campus',
-        'PSHS - Central Luzon Campus',
-        'PSHS - Calabarzon Region Campus',
-        'PSHS - MIMAROPA Region Campus',
-        'PSHS - Bicol Region Campus',
-        'PSHS - Western Visayas Campus',
-        'PSHS - Negros Island Region Campus'
-        'PSHS - Central Visayas Campus',
-        'PSHS - Eastern Visayas Campus',
-        'PSHS - Central Mindanao Campus',
-        'PSHS - Southern Mindanao Campus',
-        'PSHS - SOCCSKSARGEN Region Campus',
-        'PSHS - Caraga Region Campus',
-        'PSHS - Zamboanga Peninsula Region Campus',
-        'Teacher / Faculty',
-        'Outsider / Guest'
-      ];
-  const activeAffiliation = locals.selectedAffiliation || '';
-  const activeBatch = locals.currentBatch || '';
+    : fallbackAffiliations;
+  const activeAffiliation = typeof selectedAffiliation === 'string' ? selectedAffiliation : '';
+  const activeBatch = (currentBatch !== undefined && currentBatch !== null) ? String(currentBatch) : '';
+  const isPshsSelected = activeAffiliation.startsWith('PSHS');
 %>
 
-<div class="columns is-multiline">
-  <div class="column is-12-mobile is-7-tablet">
+<div class="columns is-multiline" data-affiliation-group>
+  <div class="column is-12-mobile is-8-tablet">
     <div class="field">
-      <label class="label" for="affiliation">Campus / Role Affiliation</label>
+      <label class="label" for="affiliation-select">Campus / Role Affiliation</label>
       <div class="control">
         <div class="select is-fullwidth">
-          <select id="affiliation" name="affiliation" required>
-            <option value="">Select campus or role…</option>
-            <optgroup label="Philippine Science High School Campuses">
-              <% affiliationsList.filter((a) => a.startsWith('PSHS')).forEach(function (campus) { %>
-                <option value="<%= campus %>" <%= activeAffiliation === campus ? 'selected' : '' %>>
-                  <%= campus %>
-                </option>
-              <% }); %>
-            </optgroup>
-            <optgroup label="Faculty &amp; External Guests">
-              <% affiliationsList.filter((a) => !a.startsWith('PSHS')).forEach(function (role) { %>
-                <option value="<%= role %>" <%= activeAffiliation === role ? 'selected' : '' %>>
-                  <%= role %>
-                </option>
-              <% }); %>
-            </optgroup>
+          <select id="affiliation-select" name="affiliation" required data-affiliation-select>
+            <option value="" disabled <%= !activeAffiliation ? 'selected' : '' %>>Select your campus or role</option>
+            <% affiliationOptions.forEach(function (option) { %>
+              <option value="<%= option %>" <%= activeAffiliation === option ? 'selected' : '' %>>
+                <%= option %>
+              </option>
+            <% }); %>
           </select>
         </div>
       </div>
     </div>
   </div>
 
-  <div class="column is-12-mobile is-5-tablet">
+  <div class="column is-12-mobile is-4-tablet" data-batch-wrapper <%= activeAffiliation && !isPshsSelected ? 'hidden' : '' %>>
     <div class="field">
-      <label class="label" for="batch_year">Batch Year (for PSHS students)</label>
+      <label class="label" for="batch-year-input">Batch Year</label>
       <div class="control">
-        <input id="batch_year"
-               class="input"
-               type="number"
+        <input class="input"
+               id="batch-year-input"
                name="batch_year"
-               min="2000"
-               max="2100"
-               step="1"
+               type="text"
                inputmode="numeric"
+               pattern="[0-9]{4}"
+               maxlength="4"
+               placeholder="e.g. 2027"
                value="<%= activeBatch %>"
-               placeholder="e.g., 2027 (optional for Faculty/Guest)">
+               data-batch-input
+               <%= isPshsSelected ? 'required' : '' %>>
       </div>
+      <p class="help">Required for PSHS campuses (2000–2100).</p>
     </div>
   </div>
 </div>
+
+<script>
+  (function () {
+    const groups = document.querySelectorAll('[data-affiliation-group]');
+    groups.forEach(function (group) {
+      if (group.dataset.affiliationBound === '1') return;
+      group.dataset.affiliationBound = '1';
+
+      const select = group.querySelector('[data-affiliation-select]');
+      const batchWrapper = group.querySelector('[data-batch-wrapper]');
+      const batchInput = group.querySelector('[data-batch-input]');
+      if (!select || !batchWrapper || !batchInput) return;
+
+      function syncBatchField() {
+        const val = select.value || '';
+        const isPshs = val.startsWith('PSHS');
+        if (!val || isPshs) {
+          batchWrapper.hidden = false;
+          batchInput.required = isPshs;
+        } else {
+          batchWrapper.hidden = true;
+          batchInput.required = false;
+          batchInput.value = '';
+        }
+      }
+
+      select.addEventListener('change', syncBatchField);
+      syncBatchField();
+    });
+  })();
+</script>
