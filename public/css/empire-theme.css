@@ -1598,3 +1598,12 @@ embed {
     min-height: 360px;
   }
 }
+
+@media (max-width: 768px) {
+  .home-search-header {
+    display: flex !important;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+}

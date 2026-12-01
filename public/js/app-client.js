@@ -41,12 +41,16 @@
     });
   }
 
-  (function initMobileNavbar() {
+document.addEventListener('DOMContentLoaded', () => {
   const burgers = document.querySelectorAll('.navbar-burger');
   for (const burger of burgers) {
-    burger.addEventListener('click', () => {
-      const targetId = burger.dataset.target;
-      const menu = targetId ? document.getElementById(targetId) : null;
+    burger.addEventListener('click', (event) => {
+      event.preventDefault();
+      const targetId = burger.getAttribute('data-target');
+      const navbar = burger.closest('.navbar');
+      const menu = (targetId && document.getElementById(targetId)) ||
+        (navbar && navbar.querySelector('.navbar-menu'));
+
       const isExpanded = burger.classList.toggle('is-active');
       burger.setAttribute('aria-expanded', String(isExpanded));
       if (menu) {
@@ -54,7 +58,9 @@
       }
     });
   }
-})();
+});
+
+
 
   // Normalize a target attribute to a DOM id without interpreting it as a selector.
   function getTabPanelId(tab) {
