@@ -256,3 +256,76 @@
     initializeAppClient();
   }
 }());
+
+(function initPdfSprites() {
+  const spriteContainers = Array.from(document.querySelectorAll('[data-pdf-sprite]'));
+  if (spriteContainers.length === 0) return;
+
+  const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
+
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = `${PDFJS_CDN}/pdf.min.js`;
+      script.onload = () => {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS_CDN}/pdf.worker.min.js`;
+        resolve(window.pdfjsLib);
+      };
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+  }
+
+  async function renderFirstPage(container) {
+    if (container.dataset.pdfLoaded === '1') return;
+    container.dataset.pdfLoaded = '1';
+
+    const pdfUrl = container.getAttribute('data-pdf-sprite');
+    const canvas = container.querySelector('canvas');
+    if (!pdfUrl || !canvas) return;
+
+    try {
+      const pdfjsLib = await loadPdfJs();
+      const loadingTask = pdfjsLib.getDocument({
+        url: pdfUrl,
+        disableAutoFetch: true,
+        disableStream: true
+      });
+      const pdf = await loadingTask.promise;
+      const page = await pdf.getPage(1);
+
+      const targetWidth = 220;
+      const unscaledViewport = page.getViewport({ scale: 1 });
+      const scale = targetWidth / unscaledViewport.width;
+      const viewport = page.getViewport({ scale });
+
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+
+      const ctx = canvas.getContext('2d', { alpha: false });
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      container.classList.add('is-rendered');
+      await pdf.destroy();
+    } catch (_) {
+      // Keep the styled PDF fallback cover visible if the file cannot be fetched.
+    }
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          observer.unobserve(entry.target);
+          renderFirstPage(entry.target);
+        }
+      }
+    },
+    { rootMargin: '200px 0px' }
+  );
+
+  for (const container of spriteContainers) {
+    observer.observe(container);
+  }
+})();
