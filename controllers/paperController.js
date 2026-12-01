@@ -372,12 +372,16 @@ async function showPaper(req, res, next) {
       panelEvaluations: evaluationResult.rows,
       peerCounts,
       citations,
+      comments,
+      commentCount: commentResult.rows.length,
+      currentUser: user,
       isAuthor,
       canReview: Boolean(user && !isAuthor),
       hasReviewed: reviewedResult.rows.length > 0,
       canRevise: Boolean(isAuthor && paper.review_status === 'needs_revision'),
       revisionRequestedByPeers
     });
+
   } catch (error) {
     return next(error);
   }
