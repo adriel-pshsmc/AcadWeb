@@ -74,7 +74,8 @@ async function showHome(req, res, next) {
   const pattern = `%${escapeLikeTerm(filters.term)}%`;
   const paperSql = `
     SELECT paper.id, paper.title, paper.abstract, paper.track, paper.category,
-           paper.discipline, paper.thumbnail_path, paper.review_status,
+           paper.discipline, paper.file_path, paper.file_type,
+           paper.thumbnail_path, paper.review_status,
            paper.is_anonymous, paper.anon_alias, paper.created_at,
            CASE WHEN paper.is_anonymous = 1
              THEN COALESCE(paper.anon_alias, 'Anonymous Scholar')

@@ -8,12 +8,6 @@
     <%# Keep homepage navigation and theme controls consistent across the MPA. %>
     <%- include('partials/navbar') %>
 
-    <%
-      const thumbnailUrl = (assetPath) => /^https:\/\//i.test(assetPath)
-        ? assetPath
-        : `/uploads/${assetPath}`;
-    %>
-
     <%# The symmetrical Empire masthead introduces the search-first archive. %>
     <main>
       <section class="section home-search-section">
@@ -116,15 +110,7 @@
               <% if (item.kind === 'paper') { %>
                 <%# Every paper is public immediately; the seal and point breakdown show accreditation. %>
                 <article class="empire-card home-feed-card home-paper-card">
-                  <a class="home-feed-card__media" href="/papers/<%= item.id %>"
-                     aria-label="Open reviewer: <%= item.title %>">
-                    <% if (item.thumbnail_path) { %>
-                      <img src="<%= thumbnailUrl(item.thumbnail_path) %>"
-                           alt="Thumbnail for <%= item.title %>" loading="lazy">
-                    <% } else { %>
-                      <span class="home-thumbnail-placeholder" aria-hidden="true">Reviewer</span>
-                    <% } %>
-                  </a>
+                  <%- include('partials/paper-sprite', { paper: item }) %>
                   <div class="home-feed-card__content">
                     <div class="home-card-badges">
                       <span class="tag <%= item.track === 'olympiad' ? 'badge-olympiad' : 'badge-academic' %>">
