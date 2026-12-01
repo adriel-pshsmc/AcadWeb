@@ -12,7 +12,7 @@ const {
 } = require('../utils/blobStorage');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { put, del } = require('@vercel/blob');
+const { del } = require('@vercel/blob');
 
 // Read the shared asynchronous libSQL connection supplied by app.js.
 function getDatabase(req) {
@@ -264,9 +264,11 @@ async function showPaper(req, res, next) {
       return res.status(404).type('text').send('Paper not found.');
     }
 
-
     const user = req.session.user || null;
     const isAuthor = Boolean(user && Number(user.id) === Number(paper.author_id));
+    const canDeletePaper = Boolean(
+      isAuthor || (user && (user.role === 'admin' || Number(user.is_admin) === 1))
+    );
     await ensureCommentParentColumn(db);
 
     const [
@@ -379,12 +381,12 @@ async function showPaper(req, res, next) {
       commentCount: commentResult.rows.length,
       currentUser: user,
       isAuthor,
+      canDeletePaper,
       canReview: Boolean(user && !isAuthor),
       hasReviewed: reviewedResult.rows.length > 0,
       canRevise: Boolean(isAuthor && paper.review_status === 'needs_revision'),
       revisionRequestedByPeers
     });
-
   } catch (error) {
     return next(error);
   }
@@ -718,17 +720,6 @@ async function deletePaperComment(req, res, next) {
   }
 }
 
-// Expose request handlers and scoped cleanup so routes can remove files on validation failures.
-module.exports = {
-  showCompose,
-  createPaper,
-  showPaper,
-  submitPeerReview,
-  revisePaper,
-  createPaperComment,
-  deletePaperComment
-};
-
 async function removeStoredAsset(assetPath) {
   if (!assetPath || typeof assetPath !== 'string') return;
   if (/^https:\/\//i.test(assetPath)) {
@@ -807,3 +798,15 @@ async function deletePaper(req, res, next) {
     return next(error);
   }
 }
+
+// Expose request handlers and scoped cleanup so routes can remove files on validation failures.
+module.exports = {
+  showCompose,
+  createPaper,
+  showPaper,
+  submitPeerReview,
+  revisePaper,
+  createPaperComment,
+  deletePaperComment,
+  deletePaper
+};

@@ -313,8 +313,8 @@
           </h2>
         </div>
 
-          <% if (locals.currentUser || locals.user) { %>
-            <form class="mb-5" action="/papers/<%= paper.id %>/comments" method="post">
+        <% if (locals.currentUser || locals.user) { %>
+          <form class="mb-5" action="/papers/<%= paper.id %>/comments" method="post">
             <div class="field">
               <label class="label" for="new-paper-comment">Add a comment or question</label>
               <textarea id="new-paper-comment"
@@ -368,8 +368,8 @@
 
                 <pre class="paper-markdown-source mb-3"><%= comment.body_markdown %></pre>
 
-                  <% if (locals.currentUser || locals.user) { %>
-                    <details class="mt-2">
+                <% if (locals.currentUser || locals.user) { %>
+                  <details class="mt-2">
                     <summary class="is-size-7 has-text-weight-semibold" style="cursor: pointer;">Reply</summary>
                     <form class="mt-2" action="/papers/<%= paper.id %>/comments" method="post">
                       <input type="hidden" name="parent_comment_id" value="<%= comment.id %>">
@@ -481,70 +481,59 @@
         </details>
       <% } %>
 
-          <%
-      const activeUser = locals.currentUser || locals.user;
-      const canDeletePaper = Boolean(
-        activeUser && (
-          Number(activeUser.id) === Number(paper.author_id) ||
-          activeUser.role === 'admin' ||
-          Number(activeUser.is_admin) === 1
-        )
-      );
-    %>
+      <% if (locals.canDeletePaper) { %>
+        <button type="button"
+                class="button is-danger is-outlined is-small mt-4"
+                id="open-delete-paper-modal">
+          Delete Reviewer
+        </button>
 
-    <% if (canDeletePaper) { %>
-      <button type="button"
-              class="button is-danger is-outlined is-small"
-              id="open-delete-paper-modal">
-        Delete Reviewer
-      </button>
-
-      <div class="modal" id="delete-paper-modal" role="dialog" aria-modal="true" aria-labelledby="delete-paper-modal-title">
-        <div class="modal-background" data-close-delete-modal></div>
-        <div class="modal-card">
-          <header class="modal-card-head">
-            <p class="modal-card-title" id="delete-paper-modal-title">Delete Reviewer</p>
-            <button type="button" class="delete" aria-label="Close modal" data-close-delete-modal></button>
-          </header>
-          <section class="modal-card-body">
-            <p>
-              Are you sure you want to permanently delete <strong><%= paper.title %></strong>?
-              This will remove the uploaded file along with all comments, peer reviews, and evaluations.
-            </p>
-          </section>
-          <footer class="modal-card-foot" style="justify-content: flex-end; gap: 0.5rem;">
-            <button type="button" class="button" data-close-delete-modal>Cancel</button>
-            <form action="/papers/<%= paper.id %>/delete" method="post" style="margin: 0;">
-              <button type="submit" class="button is-danger">Yes, Delete Reviewer</button>
-            </form>
-          </footer>
+        <div class="modal" id="delete-paper-modal" role="dialog" aria-modal="true" aria-labelledby="delete-paper-modal-title">
+          <div class="modal-background" data-close-delete-modal></div>
+          <div class="modal-card">
+            <header class="modal-card-head">
+              <p class="modal-card-title" id="delete-paper-modal-title">Delete Reviewer</p>
+              <button type="button" class="delete" aria-label="Close modal" data-close-delete-modal></button>
+            </header>
+            <section class="modal-card-body">
+              <p>
+                Are you sure you want to permanently delete <strong><%= paper.title %></strong>?
+                This will remove the uploaded file along with all comments, peer reviews, and evaluations.
+              </p>
+            </section>
+            <footer class="modal-card-foot" style="justify-content: flex-end; gap: 0.5rem;">
+              <button type="button" class="button" data-close-delete-modal>Cancel</button>
+              <form action="/papers/<%= paper.id %>/delete" method="post" style="margin: 0;">
+                <button type="submit" class="button is-danger">Yes, Delete Reviewer</button>
+              </form>
+            </footer>
+          </div>
         </div>
-      </div>
 
-      <script>
-        (function () {
-          const openBtn = document.getElementById('open-delete-paper-modal');
-          const modal = document.getElementById('delete-paper-modal');
-          if (!openBtn || !modal) return;
+        <script>
+          (function () {
+            const openBtn = document.getElementById('open-delete-paper-modal');
+            const modal = document.getElementById('delete-paper-modal');
+            if (!openBtn || !modal) return;
 
-          openBtn.addEventListener('click', function () {
-            modal.classList.add('is-active');
-          });
-
-          modal.querySelectorAll('[data-close-delete-modal]').forEach(function (el) {
-            el.addEventListener('click', function () {
-              modal.classList.remove('is-active');
+            openBtn.addEventListener('click', function () {
+              modal.classList.add('is-active');
             });
-          });
 
-          document.addEventListener('keydown', function (event) {
-            if (event.key === 'Escape' && modal.classList.contains('is-active')) {
-              modal.classList.remove('is-active');
-            }
-          });
-        })();
-      </script>
-    <% } %>
+            modal.querySelectorAll('[data-close-delete-modal]').forEach(function (el) {
+              el.addEventListener('click', function () {
+                modal.classList.remove('is-active');
+              });
+            });
+
+            document.addEventListener('keydown', function (event) {
+              if (event.key === 'Escape' && modal.classList.contains('is-active')) {
+                modal.classList.remove('is-active');
+              }
+            });
+          })();
+        </script>
+      <% } %>
     </div>
   </main>
 
@@ -552,4 +541,3 @@
   <%- include('partials/footer') %>
 </body>
 </html>
-
