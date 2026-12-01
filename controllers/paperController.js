@@ -30,6 +30,77 @@ function readPaperId(req, res) {
   return paperId;
 }
 
+let commentSchemaChecked = false;
+
+// Ensure parent_comment_id exists on live Turso databases even before init-db is re-run.
+async function ensureCommentParentColumn(db) {
+  if (commentSchemaChecked) {
+    return;
+  }
+  const info = await db.execute({ sql: 'PRAGMA table_info(comments)', args: [] });
+  const hasParentColumn = info.rows.some((column) => column.name === 'parent_comment_id');
+  if (!hasParentColumn) {
+    await db.execute({
+      sql: 'ALTER TABLE comments ADD COLUMN parent_comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE',
+      args: []
+    });
+  }
+  commentSchemaChecked = true;
+}
+
+// Parse and validate a comment ID parameter from the route URL.
+function readCommentId(req, res) {
+  const commentId = Number(req.params.commentId);
+  if (!Number.isSafeInteger(commentId) || commentId < 1) {
+    res.status(400).type('text').send('Comment ID must be a positive integer.');
+    return null;
+  }
+  return commentId;
+}
+
+// Group flat SQL comment rows into top-level threads with nested replies and safe flags.
+function buildCommentTree(rows, currentUser, paperAuthorId) {
+  const currentUserId = currentUser ? Number(currentUser.id) : null;
+  const isAdmin = Boolean(currentUser && Number(currentUser.is_admin) === 1);
+  const topLevel = [];
+  const byId = new Map();
+
+  for (const row of rows) {
+    const commentAuthorId = Number(row.author_id);
+    const formatted = sanitizePublicAuthor({
+      id: Number(row.id),
+      parent_comment_id: row.parent_comment_id ? Number(row.parent_comment_id) : null,
+      body_markdown: row.body_markdown,
+      is_anonymous: Number(row.is_anonymous),
+      created_at: row.created_at,
+      public_author_name: row.public_author_name,
+      public_author_username: row.public_author_username,
+      is_paper_author: commentAuthorId === Number(paperAuthorId),
+      can_delete: Boolean(
+        currentUserId !== null &&
+        (currentUserId === commentAuthorId || currentUserId === Number(paperAuthorId) || isAdmin)
+      ),
+      replies: []
+    });
+    byId.set(formatted.id, formatted);
+  }
+
+  for (const comment of byId.values()) {
+    if (comment.parent_comment_id && byId.has(comment.parent_comment_id)) {
+      byId.get(comment.parent_comment_id).replies.push(comment);
+    } else {
+      topLevel.push(comment);
+    }
+  }
+
+  // Keep replies chronological inside each thread while top-level comments stay newest-first.
+  for (const comment of topLevel) {
+    comment.replies.sort((a, b) => a.id - b.id);
+  }
+
+  return topLevel;
+}
+
 // Upload one in-memory file and persist its returned public URL.
 async function getUploadReference(req, fieldName, directory, uploadedBlobUrls) {
   const fileList = req.files && req.files[fieldName];
@@ -190,14 +261,18 @@ async function showPaper(req, res, next) {
       return res.status(404).type('text').send('Paper not found.');
     }
 
+
     const user = req.session.user || null;
     const isAuthor = Boolean(user && Number(user.id) === Number(paper.author_id));
+    await ensureCommentParentColumn(db);
+
     const [
       reviewResult,
       countResult,
       evaluationResult,
       attachmentResult,
-      reviewedResult
+      reviewedResult,
+      commentResult
     ] = await Promise.all([
       db.execute({
         sql: `
@@ -257,8 +332,27 @@ async function showPaper(req, res, next) {
           sql: 'SELECT 1 FROM peer_reviews WHERE paper_id = ? AND reviewer_id = ?',
           args: [paperId, user.id]
         })
-        : Promise.resolve({ rows: [] })
+        : Promise.resolve({ rows: [] }),
+      db.execute({
+        sql: `
+          SELECT c.id, c.author_id, c.parent_comment_id, c.body_markdown,
+                 c.is_anonymous, c.created_at,
+                 CASE WHEN c.is_anonymous = 1
+                   THEN COALESCE(c.anon_alias, 'Anonymous Scholar')
+                   ELSE commenter.display_name
+                 END AS public_author_name,
+                 CASE WHEN c.is_anonymous = 1 THEN NULL ELSE commenter.username
+                   END AS public_author_username
+          FROM comments c
+          JOIN users commenter ON commenter.id = c.author_id
+          WHERE c.paper_id = ?
+          ORDER BY c.created_at DESC, c.id DESC
+        `,
+        args: [paperId]
+      })
     ]);
+
+    const comments = buildCommentTree(commentResult.rows, user, paper.author_id);
 
     const peerCounts = countResult.rows[0];
     const revisionCount = Number(peerCounts.revision_count);
@@ -501,11 +595,129 @@ async function revisePaper(req, res, next) {
   }
 }
 
+// Post a top-level comment or a single-level reply on a paper's discussion board.
+async function createPaperComment(req, res, next) {
+  const paperId = readPaperId(req, res);
+  if (paperId === null) {
+    return;
+  }
+
+  try {
+    const db = getDatabase(req);
+    await ensureCommentParentColumn(db);
+
+    const paperResult = await db.execute({
+      sql: 'SELECT id FROM papers WHERE id = ?',
+      args: [paperId]
+    });
+    if (!paperResult.rows[0]) {
+      return res.status(404).type('text').send('Paper not found.');
+    }
+
+    let parentCommentId = null;
+    const rawParentId = req.body.parent_comment_id;
+    if (rawParentId !== undefined && rawParentId !== null && String(rawParentId).trim() !== '') {
+      const parsedParentId = Number(rawParentId);
+      if (!Number.isSafeInteger(parsedParentId) || parsedParentId < 1) {
+        return res.status(400).type('text').send('Parent comment ID must be a positive integer.');
+      }
+
+      const parentResult = await db.execute({
+        sql: 'SELECT id, parent_comment_id FROM comments WHERE id = ? AND paper_id = ?',
+        args: [parsedParentId, paperId]
+      });
+      const parentRow = parentResult.rows[0];
+      if (!parentRow) {
+        return res.status(404).type('text').send('Parent comment not found on this paper.');
+      }
+      // Keep threads two levels deep like YouTube by attaching replies to the root comment.
+      parentCommentId = parentRow.parent_comment_id
+        ? Number(parentRow.parent_comment_id)
+        : Number(parentRow.id);
+    }
+
+    const isAnonymous = req.body.is_anonymous === true;
+    await db.execute({
+      sql: `
+        INSERT INTO comments
+          (author_id, paper_id, parent_comment_id, body_markdown, is_anonymous, anon_alias)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `,
+      args: [
+        req.session.user.id,
+        paperId,
+        parentCommentId,
+        req.body.body_markdown.trim(),
+        isAnonymous ? 1 : 0,
+        isAnonymous ? createAnonymousAlias() : null
+      ]
+    });
+
+    return res.redirect(303, `/papers/${paperId}#paper-discussion`);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+// Allow the comment author, the paper's original author, or an admin to delete a comment.
+async function deletePaperComment(req, res, next) {
+  const paperId = readPaperId(req, res);
+  if (paperId === null) {
+    return;
+  }
+  const commentId = readCommentId(req, res);
+  if (commentId === null) {
+    return;
+  }
+
+  try {
+    const db = getDatabase(req);
+    await ensureCommentParentColumn(db);
+
+    const recordResult = await db.execute({
+      sql: `
+        SELECT c.id, c.author_id AS comment_author_id, p.author_id AS paper_author_id
+        FROM comments c
+        JOIN papers p ON p.id = c.paper_id
+        WHERE c.id = ? AND c.paper_id = ?
+      `,
+      args: [commentId, paperId]
+    });
+    const record = recordResult.rows[0];
+    if (!record) {
+      return res.status(404).type('text').send('Comment not found.');
+    }
+
+    const userId = Number(req.session.user.id);
+    const isAdmin = Number(req.session.user.is_admin) === 1;
+    const canDelete =
+      userId === Number(record.comment_author_id) ||
+      userId === Number(record.paper_author_id) ||
+      isAdmin;
+
+    if (!canDelete) {
+      return res.status(403).type('text').send('You do not have permission to delete this comment.');
+    }
+
+    // Delete both the target comment and any nested replies explicitly.
+    await db.execute({
+      sql: 'DELETE FROM comments WHERE paper_id = ? AND (id = ? OR parent_comment_id = ?)',
+      args: [paperId, commentId, commentId]
+    });
+
+    return res.redirect(303, `/papers/${paperId}#paper-discussion`);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 // Expose request handlers and scoped cleanup so routes can remove files on validation failures.
 module.exports = {
   showCompose,
   createPaper,
   showPaper,
   submitPeerReview,
-  revisePaper
+  revisePaper,
+  createPaperComment,
+  deletePaperComment
 };

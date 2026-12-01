@@ -4,10 +4,12 @@
 const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
+// Top of routes/papers.js: include validateThreadOrComment from middleware/validate.
 const {
   validatePaperDeposit,
   validatePaperRevision,
-  validatePeerReview
+  validatePeerReview,
+  validateThreadOrComment
 } = require('../middleware/validate');
 const paperController = require('../controllers/paperController');
 
@@ -152,6 +154,19 @@ router.post(
   validatePaperRevision,
   paperController.revisePaper
 );
+// Add below the existing /papers/:id/revise route in routes/papers.js:
+router.post(
+  '/papers/:id/comments',
+  requireAuthenticatedUser,
+  validateThreadOrComment,
+  paperController.createPaperComment
+);
+router.post(
+  '/papers/:id/comments/:commentId/delete',
+  requireAuthenticatedUser,
+  paperController.deletePaperComment
+);
 
 // Export the route module for the Express app and isolated integration tests.
 module.exports = router;
+

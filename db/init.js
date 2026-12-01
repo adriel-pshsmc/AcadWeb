@@ -57,6 +57,8 @@ const SCHEMA_STATEMENTS = [
     last_sent_at INTEGER NOT NULL
   )`,
 
+
+
   // Papers publish immediately; review_status records optional accreditation state.
   `CREATE TABLE IF NOT EXISTS papers (
     id INTEGER PRIMARY KEY,
@@ -130,12 +132,13 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
 
-  // A comment targets exactly one paper or one thread and may mark a solution.
+// A comment targets exactly one paper or one thread and may nest under a parent comment.
   `CREATE TABLE IF NOT EXISTS comments (
     id INTEGER PRIMARY KEY,
     author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     paper_id INTEGER REFERENCES papers(id) ON DELETE CASCADE,
     thread_id INTEGER REFERENCES threads(id) ON DELETE CASCADE,
+    parent_comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE,
     body_markdown TEXT NOT NULL,
     is_verified_solution INTEGER NOT NULL DEFAULT 0 CHECK (is_verified_solution IN (0, 1)),
     is_anonymous INTEGER NOT NULL DEFAULT 0 CHECK (is_anonymous IN (0, 1)),
@@ -144,6 +147,9 @@ const SCHEMA_STATEMENTS = [
     CHECK ((paper_id IS NOT NULL AND thread_id IS NULL) OR
            (paper_id IS NULL AND thread_id IS NOT NULL))
   )`,
+
+  `CREATE INDEX IF NOT EXISTS comments_paper_id_idx ON comments(paper_id)`,
+  `CREATE INDEX IF NOT EXISTS comments_parent_id_idx ON comments(parent_comment_id)`,
 
   // Blob-backed images can be attached to a paper, thread, or one comment.
   `CREATE TABLE IF NOT EXISTS attachments (
@@ -335,6 +341,19 @@ async function ensureUserColumns(db) {
   }
 }
 
+// Add reply-threading columns to existing comments tables without dropping data.
+async function ensureCommentColumns(db) {
+  const result = await db.execute({ sql: 'PRAGMA table_info(comments)', args: [] });
+  const columns = new Set(result.rows.map((column) => column.name));
+
+  if (!columns.has('parent_comment_id')) {
+    await db.execute({
+      sql: 'ALTER TABLE comments ADD COLUMN parent_comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE',
+      args: []
+    });
+  }
+}
+
 // Convert a caller-supplied path into an isolated local libSQL client for tests.
 function createLocalClient(databasePath) {
   if (databasePath === ':memory:') {
@@ -382,6 +401,7 @@ async function initializeDatabase(databasePath) {
         await transaction.execute({ sql: schemaSql, args: [] });
       }
       await ensureUserColumns(transaction);
+      await ensureCommentColumns(transaction);
       await seedCatalogs(transaction);
       await recalculateAllUserStandings(transaction);
 
@@ -429,3 +449,4 @@ if (require.main === module) {
 module.exports = {
   initializeDatabase
 };
+
