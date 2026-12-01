@@ -1607,3 +1607,58 @@ embed {
     gap: 0.5rem;
   }
 }
+
+/* Rendered Markdown & KaTeX typography */
+.rendered-markdown {
+  font-family: inherit;
+  font-size: 0.98rem;
+  line-height: 1.65;
+  color: inherit;
+  word-break: break-word;
+}
+
+.rendered-markdown p:not(:last-child),
+.rendered-markdown ul:not(:last-child),
+.rendered-markdown ol:not(:last-child),
+.rendered-markdown pre:not(:last-child),
+.rendered-markdown blockquote:not(:last-child) {
+  margin-bottom: 0.75rem;
+}
+
+.rendered-markdown ul,
+.rendered-markdown ol {
+  padding-left: 1.4rem;
+}
+
+.rendered-markdown ul {
+  list-style: disc;
+}
+
+.rendered-markdown ol {
+  list-style: decimal;
+}
+
+.rendered-markdown blockquote {
+  border-left: 3px solid rgba(128, 128, 128, 0.45);
+  padding-left: 0.85rem;
+  opacity: 0.9;
+}
+
+.rendered-markdown code {
+  font-size: 0.88em;
+  padding: 0.12rem 0.35rem;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.rendered-markdown pre code {
+  display: block;
+  padding: 0.75rem;
+  overflow-x: auto;
+}
+
+.rendered-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.35rem 0;
+}

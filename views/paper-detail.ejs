@@ -109,7 +109,7 @@
           <article class="column is-12-tablet">
             <div class="empire-card">
               <h2 class="empire-card__heading">Abstract</h2>
-              <p class="paper-abstract"><%= paper.abstract %></p>
+              <div class="paper-abstract rendered-markdown" data-render-markdown><%= paper.abstract %></div>
             </div>
           </article>
 
@@ -155,7 +155,7 @@
 
               <% if (paper.body_markdown) { %>
                 <h3 class="title is-4">Manuscript text</h3>
-                <pre class="paper-markdown-source"><%= paper.body_markdown %></pre>
+                <div class="paper-markdown-source rendered-markdown" data-render-markdown><%= paper.body_markdown %></div>
               <% } else if (!paper.file_path && !paper.media_path) { %>
                 <p>No manuscript or media file is attached.</p>
               <% } %>
@@ -234,7 +234,7 @@
                     Clarity <%= review.rubric_clarity %>/5
                   </p>
                 </header>
-                <pre class="paper-markdown-source"><%= review.feedback_markdown %></pre>
+                <div class="paper-markdown-source rendered-markdown" data-render-markdown><%= review.feedback_markdown %></div>
               </article>
             <% }); %>
           </div>
@@ -263,7 +263,7 @@
                   <li>Originality: <%= evaluation.score_originality %>/5</li>
                 </ul>
                 <% if (evaluation.remarks) { %>
-                  <pre class="paper-markdown-source"><%= evaluation.remarks %></pre>
+                  <div class="paper-markdown-source rendered-markdown" data-render-markdown><%= evaluation.remarks %></div>
                 <% } %>
               </article>
             <% }); %>
@@ -366,7 +366,7 @@
                   <% } %>
                 </header>
 
-                <pre class="paper-markdown-source mb-3"><%= comment.body_markdown %></pre>
+                <div class="paper-markdown-source rendered-markdown mb-3" data-render-markdown><%= comment.body_markdown %></div>
 
                 <% if (locals.currentUser || locals.user) { %>
                   <details class="mt-2">
@@ -420,7 +420,7 @@
                             </form>
                           <% } %>
                         </header>
-                        <pre class="paper-markdown-source"><%= reply.body_markdown %></pre>
+                        <div class="paper-markdown-source rendered-markdown" data-render-markdown><%= reply.body_markdown %></div>
                       </article>
                     <% }); %>
                   </div>

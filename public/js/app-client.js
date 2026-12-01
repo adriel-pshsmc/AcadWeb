@@ -350,3 +350,60 @@ document.addEventListener('DOMContentLoaded', () => {
     observer.observe(container);
   }
 })();
+
+document.addEventListener('DOMContentLoaded', () => {
+  const targets = document.querySelectorAll('[data-render-markdown]');
+  if (targets.length === 0) return;
+
+  const escapeMathHtml = (str) =>
+    str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  function renderRichText(element) {
+    const rawSource = element.textContent || '';
+    if (!rawSource.trim()) return;
+
+    // 1. Extract LaTeX blocks before Marked parses underscores or backslashes.
+    const mathTokens = [];
+    const mathPattern = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)(?:\\.|[^$\\\n])+?(?<!\s)\$)/g;
+    const protectedText = rawSource.replace(mathPattern, (match) => {
+      const token = `@@MATH_TOKEN_${mathTokens.length}@@`;
+      mathTokens.push(match);
+      return token;
+    });
+
+    // 2. Parse Markdown and sanitize HTML with DOMPurify.
+    let html = window.marked
+      ? window.marked.parse(protectedText, { gfm: true, breaks: true })
+      : escapeMathHtml(protectedText).replace(/\n/g, '<br>');
+
+    if (window.DOMPurify) {
+      html = window.DOMPurify.sanitize(html, {
+        USE_PROFILES: { html: true }
+      });
+    }
+
+    // 3. Restore LaTeX tokens safely.
+    html = html.replace(/@@MATH_TOKEN_(\d+)@@/g, (_, idx) => {
+      const tex = mathTokens[Number(idx)] || '';
+      return escapeMathHtml(tex);
+    });
+
+    element.innerHTML = html;
+    element.classList.add('is-rendered');
+
+    // 4. Render LaTeX formulas with KaTeX auto-render.
+    if (typeof window.renderMathInElement === 'function') {
+      window.renderMathInElement(element, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '$', right: '$', display: false },
+          { left: '\\(', right: '\\)', display: false }
+        ],
+        throwOnError: false
+      });
+    }
+  }
+
+  targets.forEach(renderRichText);
+});
