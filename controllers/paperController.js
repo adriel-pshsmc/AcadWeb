@@ -10,6 +10,9 @@ const {
   discardUploadedBlobs,
   removeStoredBlob
 } = require('../utils/blobStorage');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { put, del } = require('@vercel/blob');
 
 // Read the shared asynchronous libSQL connection supplied by app.js.
 function getDatabase(req) {
@@ -725,3 +728,82 @@ module.exports = {
   createPaperComment,
   deletePaperComment
 };
+
+async function removeStoredAsset(assetPath) {
+  if (!assetPath || typeof assetPath !== 'string') return;
+  if (/^https:\/\//i.test(assetPath)) {
+    try {
+      await del(assetPath);
+    } catch (_) {
+      // Ignore missing remote blob errors so DB deletion still completes.
+    }
+    return;
+  }
+
+  const uploadsRoot = path.resolve(__dirname, '..', 'uploads');
+  const resolvedFile = path.resolve(uploadsRoot, assetPath.replace(/^\/+/, ''));
+  if (resolvedFile.startsWith(uploadsRoot + path.sep)) {
+    try {
+      await fs.unlink(resolvedFile);
+    } catch (_) {
+      // Ignore ENOENT if the file was already removed.
+    }
+  }
+}
+
+async function deletePaper(req, res, next) {
+  const paperId = readPaperId(req, res);
+  if (!paperId) return;
+
+  const user = req.session && req.session.user;
+  if (!user || !Number.isSafeInteger(user.id) || user.id < 1) {
+    return res.redirect('/auth/login');
+  }
+
+  const db = req.app && req.app.locals && req.app.locals.db;
+  if (!db || typeof db.execute !== 'function') {
+    return next(new Error('Database connection is unavailable.'));
+  }
+
+  try {
+    const paperResult = await db.execute({
+      sql: 'SELECT id, author_id, file_path, media_path, thumbnail_path FROM papers WHERE id = ?',
+      args: [paperId]
+    });
+    const paper = paperResult.rows[0];
+    if (!paper) {
+      return res.status(404).type('text').send('Paper not found.');
+    }
+
+    const isOwner = Number(user.id) === Number(paper.author_id);
+    const isAdmin = user.role === 'admin' || Number(user.is_admin) === 1;
+    if (!isOwner && !isAdmin) {
+      return res.status(403).type('text').send('Only the author or an admin can delete this reviewer.');
+    }
+
+    const attachmentResult = await db.execute({
+      sql: 'SELECT blob_url FROM attachments WHERE paper_id = ?',
+      args: [paperId]
+    });
+
+    const assetsToDelete = [
+      paper.file_path,
+      paper.media_path,
+      paper.thumbnail_path,
+      ...attachmentResult.rows.map((row) => row.blob_url)
+    ].filter(Boolean);
+
+    // Delete dependent child rows first in case foreign_keys pragma is off on the connection.
+    await db.execute({ sql: 'DELETE FROM comments WHERE paper_id = ?', args: [paperId] });
+    await db.execute({ sql: 'DELETE FROM peer_reviews WHERE paper_id = ?', args: [paperId] });
+    await db.execute({ sql: 'DELETE FROM panel_evaluations WHERE paper_id = ?', args: [paperId] });
+    await db.execute({ sql: 'DELETE FROM attachments WHERE paper_id = ?', args: [paperId] });
+    await db.execute({ sql: 'DELETE FROM papers WHERE id = ?', args: [paperId] });
+
+    await Promise.all(assetsToDelete.map(removeStoredAsset));
+
+    return res.redirect('/');
+  } catch (error) {
+    return next(error);
+  }
+}

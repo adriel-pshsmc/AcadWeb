@@ -166,6 +166,11 @@ router.post(
   requireAuthenticatedUser,
   paperController.deletePaperComment
 );
+router.post(
+  '/papers/:id/delete',
+  requireAuthenticatedUser,
+  paperController.deletePaper
+);
 
 // Export the route module for the Express app and isolated integration tests.
 module.exports = router;
