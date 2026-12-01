@@ -1,3 +1,30 @@
+<%
+  const affiliationsList = (Array.isArray(locals.userAffiliations) && locals.userAffiliations.length > 0)
+    ? locals.userAffiliations
+    : [
+        'PSHS Main Campus (Diliman)',
+        'PSHS Ilocos Region Campus',
+        'PSHS Cagayan Valley Campus',
+        'PSHS Cordillera Administrative Region Campus',
+        'PSHS Central Luzon Campus',
+        'PSHS Calabarzon Region Campus',
+        'PSHS MIMAROPA Region Campus',
+        'PSHS Bicol Region Campus',
+        'PSHS Western Visayas Campus',
+        'PSHS Central Visayas Campus',
+        'PSHS Eastern Visayas Campus',
+        'PSHS Central Mindanao Campus',
+        'PSHS Southern Mindanao Campus',
+        'PSHS SOCCSKSARGEN Region Campus',
+        'PSHS Caraga Region Campus',
+        'PSHS Zamboanga Peninsula Region Campus',
+        'Teacher / Faculty',
+        'Outsider / Guest'
+      ];
+  const activeAffiliation = locals.selectedAffiliation || '';
+  const activeBatch = locals.currentBatch || '';
+%>
+
 <div class="columns is-multiline">
   <div class="column is-12-mobile is-7-tablet">
     <div class="field">
@@ -7,15 +34,15 @@
           <select id="affiliation" name="affiliation" required>
             <option value="">Select campus or role…</option>
             <optgroup label="Philippine Science High School Campuses">
-              <% userAffiliations.filter(a => a.startsWith('PSHS')).forEach(function (campus) { %>
-                <option value="<%= campus %>" <%= selectedAffiliation === campus ? 'selected' : '' %>>
+              <% affiliationsList.filter((a) => a.startsWith('PSHS')).forEach(function (campus) { %>
+                <option value="<%= campus %>" <%= activeAffiliation === campus ? 'selected' : '' %>>
                   <%= campus %>
                 </option>
               <% }); %>
             </optgroup>
             <optgroup label="Faculty &amp; External Guests">
-              <% userAffiliations.filter(a => !a.startsWith('PSHS')).forEach(function (role) { %>
-                <option value="<%= role %>" <%= selectedAffiliation === role ? 'selected' : '' %>>
+              <% affiliationsList.filter((a) => !a.startsWith('PSHS')).forEach(function (role) { %>
+                <option value="<%= role %>" <%= activeAffiliation === role ? 'selected' : '' %>>
                   <%= role %>
                 </option>
               <% }); %>
@@ -34,12 +61,12 @@
                class="input"
                type="number"
                name="batch_year"
-               min="2000"
+               min="1969"
                max="2100"
                step="1"
                inputmode="numeric"
-               value="<%= currentBatch || '' %>"
-               placeholder="e.g., 2027 (optional for Faculty/Guest)">
+               value="<%= activeBatch %>"
+               placeholder="e.g., 2029 (optional for Faculty/Guest)">
       </div>
     </div>
   </div>
