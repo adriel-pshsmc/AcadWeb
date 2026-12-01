@@ -313,8 +313,8 @@
           </h2>
         </div>
 
-        <% if (currentUser) { %>
-          <form class="mb-5" action="/papers/<%= paper.id %>/comments" method="post">
+          <% if (locals.currentUser || locals.user) { %>
+            <form class="mb-5" action="/papers/<%= paper.id %>/comments" method="post">
             <div class="field">
               <label class="label" for="new-paper-comment">Add a comment or question</label>
               <textarea id="new-paper-comment"
@@ -368,8 +368,8 @@
 
                 <pre class="paper-markdown-source mb-3"><%= comment.body_markdown %></pre>
 
-                <% if (currentUser) { %>
-                  <details class="mt-2">
+                  <% if (locals.currentUser || locals.user) { %>
+                    <details class="mt-2">
                     <summary class="is-size-7 has-text-weight-semibold" style="cursor: pointer;">Reply</summary>
                     <form class="mt-2" action="/papers/<%= paper.id %>/comments" method="post">
                       <input type="hidden" name="parent_comment_id" value="<%= comment.id %>">
