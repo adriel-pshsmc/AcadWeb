@@ -901,6 +901,34 @@ async function deletePaper(req, res, next) {
   }
 }
 
+// Makes sure the comment query fetches all comments for the paper and builds an N-level tree instead of attaching replies only one level deep.
+function buildCommentTree(flatComments, paperAuthorId, currentUser) {
+  const byId = new Map();
+  const roots = [];
+
+  for (const row of flatComments) {
+    byId.set(row.id, {
+      ...row,
+      is_paper_author: Boolean(paperAuthorId && row.author_id === paperAuthorId),
+      can_delete: Boolean(
+        currentUser &&
+        (currentUser.id === row.author_id || currentUser.role === 'panel_member')
+      ),
+      replies: []
+    });
+  }
+
+  for (const comment of byId.values()) {
+    if (comment.parent_comment_id && byId.has(comment.parent_comment_id)) {
+      byId.get(comment.parent_comment_id).replies.push(comment);
+    } else {
+      roots.push(comment);
+    }
+  }
+
+  return roots;
+}
+
 // Expose request handlers and scoped cleanup so routes can remove files on validation failures.
 module.exports = {
   showCompose,

@@ -1863,3 +1863,17 @@ embed {
     text-decoration: none;
   }
 }
+
+.paper-comment-replies {
+  border-inline-start: 2px solid var(--border);
+}
+
+.paper-comment-replies--deep {
+  border-inline-start-style: dashed;
+}
+
+@media screen and (max-width: 768px) {
+  .paper-comment-replies {
+    padding-left: 0.65rem !important;
+  }
+}
