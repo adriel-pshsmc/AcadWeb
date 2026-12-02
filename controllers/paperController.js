@@ -107,31 +107,40 @@ function readCommentId(req, res) {
 }
 
 // Group flat SQL comment rows into top-level threads with nested replies and safe flags.
-function buildCommentTree(rows, currentUser, paperAuthorId) {
-  const currentUserId = currentUser ? Number(currentUser.id) : null;
-  const isAdmin = Boolean(currentUser && Number(currentUser.is_admin) === 1);
-  const topLevel = [];
+// Makes sure the comment query fetches all comments for the paper and builds an N-level tree instead of attaching replies only one level deep.
+function buildCommentTree(flatComments, paperAuthorId, currentUser) {
   const byId = new Map();
+  const roots = [];
 
-  for (const row of rows) {
-    const commentAuthorId = Number(row.author_id);
-    const formatted = sanitizePublicAuthor({
-      id: Number(row.id),
-      parent_comment_id: row.parent_comment_id ? Number(row.parent_comment_id) : null,
-      body_markdown: row.body_markdown,
-      is_anonymous: Number(row.is_anonymous),
-      created_at: row.created_at,
-      public_author_name: row.public_author_name,
-      public_author_username: row.public_author_username,
-      is_paper_author: commentAuthorId === Number(paperAuthorId),
+  for (const row of flatComments) {
+    byId.set(row.id, {
+      ...row,
+      is_paper_author: Boolean(paperAuthorId && row.author_id === paperAuthorId),
       can_delete: Boolean(
-        currentUserId !== null &&
-        (currentUserId === commentAuthorId || currentUserId === Number(paperAuthorId) || isAdmin)
+        currentUser &&
+        (currentUser.id === row.author_id || currentUser.role === 'panel_member')
       ),
       replies: []
     });
-    byId.set(formatted.id, formatted);
   }
+
+  for (const comment of byId.values()) {
+    if (comment.parent_comment_id && byId.has(comment.parent_comment_id)) {
+      byId.get(comment.parent_comment_id).replies.push(comment);
+    } else {
+      roots.push(comment);
+    }
+  }
+
+  // Sort nested replies chronologically so new replies post under existing ones
+  for (const comment of byId.values()) {
+    if (comment.replies.length > 1) {
+      comment.replies.sort((a, b) => a.id - b.id);
+    }
+  }
+
+  return roots;
+}
 
   for (const comment of byId.values()) {
     if (comment.parent_comment_id && byId.has(comment.parent_comment_id)) {
@@ -899,34 +908,6 @@ async function deletePaper(req, res, next) {
   } catch (error) {
     return next(error);
   }
-}
-
-// Makes sure the comment query fetches all comments for the paper and builds an N-level tree instead of attaching replies only one level deep.
-function buildCommentTree(flatComments, paperAuthorId, currentUser) {
-  const byId = new Map();
-  const roots = [];
-
-  for (const row of flatComments) {
-    byId.set(row.id, {
-      ...row,
-      is_paper_author: Boolean(paperAuthorId && row.author_id === paperAuthorId),
-      can_delete: Boolean(
-        currentUser &&
-        (currentUser.id === row.author_id || currentUser.role === 'panel_member')
-      ),
-      replies: []
-    });
-  }
-
-  for (const comment of byId.values()) {
-    if (comment.parent_comment_id && byId.has(comment.parent_comment_id)) {
-      byId.get(comment.parent_comment_id).replies.push(comment);
-    } else {
-      roots.push(comment);
-    }
-  }
-
-  return roots;
 }
 
 // Expose request handlers and scoped cleanup so routes can remove files on validation failures.
