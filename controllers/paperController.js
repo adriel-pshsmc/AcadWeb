@@ -106,19 +106,28 @@ function readCommentId(req, res) {
   return commentId;
 }
 
-// Group flat SQL comment rows into top-level threads with nested replies and safe flags.
-// Makes sure the comment query fetches all comments for the paper and builds an N-level tree instead of attaching replies only one level deep.
+// Group flat SQL comment rows into an N-level nested tree with chronological replies.
 function buildCommentTree(flatComments, paperAuthorId, currentUser) {
   const byId = new Map();
   const roots = [];
 
   for (const row of flatComments) {
-    byId.set(row.id, {
+    const id = Number(row.id);
+    const parentId = row.parent_comment_id ? Number(row.parent_comment_id) : null;
+    const isAdmin = Boolean(
+      currentUser && (currentUser.role === 'admin' || Number(currentUser.is_admin) === 1)
+    );
+
+    byId.set(id, {
       ...row,
-      is_paper_author: Boolean(paperAuthorId && row.author_id === paperAuthorId),
+      id,
+      parent_comment_id: parentId,
+      is_paper_author: Boolean(paperAuthorId && Number(row.author_id) === Number(paperAuthorId)),
       can_delete: Boolean(
         currentUser &&
-        (currentUser.id === row.author_id || currentUser.role === 'panel_member')
+        (Number(currentUser.id) === Number(row.author_id) ||
+          Number(currentUser.id) === Number(paperAuthorId) ||
+          isAdmin)
       ),
       replies: []
     });
@@ -132,7 +141,7 @@ function buildCommentTree(flatComments, paperAuthorId, currentUser) {
     }
   }
 
-  // Sort nested replies chronologically so new replies post under existing ones
+  // Sort nested replies chronologically so new replies post under existing ones.
   for (const comment of byId.values()) {
     if (comment.replies.length > 1) {
       comment.replies.sort((a, b) => a.id - b.id);
@@ -140,22 +149,6 @@ function buildCommentTree(flatComments, paperAuthorId, currentUser) {
   }
 
   return roots;
-}
-
-  for (const comment of byId.values()) {
-    if (comment.parent_comment_id && byId.has(comment.parent_comment_id)) {
-      byId.get(comment.parent_comment_id).replies.push(comment);
-    } else {
-      topLevel.push(comment);
-    }
-  }
-
-  // Keep replies chronological inside each thread while top-level comments stay newest-first.
-  for (const comment of topLevel) {
-    comment.replies.sort((a, b) => a.id - b.id);
-  }
-
-  return topLevel;
 }
 
 // Upload one in-memory file and persist its returned public URL.
@@ -468,7 +461,7 @@ async function showPaper(req, res, next) {
       })
     ]);
 
-    const comments = buildCommentTree(commentResult.rows, user, paper.author_id);
+    const comments = buildCommentTree(commentResult.rows, paper.author_id, user);
 
     const peerCounts = countResult.rows[0];
     const revisionCount = Number(peerCounts.revision_count);
@@ -715,7 +708,7 @@ async function revisePaper(req, res, next) {
   }
 }
 
-// Post a top-level comment or a single-level reply on a paper's discussion board.
+// Post a top-level comment or a multi-level nested reply on a paper's discussion board.
 async function createPaperComment(req, res, next) {
   const paperId = readPaperId(req, res);
   if (paperId === null) {
@@ -743,17 +736,14 @@ async function createPaperComment(req, res, next) {
       }
 
       const parentResult = await db.execute({
-        sql: 'SELECT id, parent_comment_id FROM comments WHERE id = ? AND paper_id = ?',
+        sql: 'SELECT id FROM comments WHERE id = ? AND paper_id = ?',
         args: [parsedParentId, paperId]
       });
       const parentRow = parentResult.rows[0];
       if (!parentRow) {
         return res.status(404).type('text').send('Parent comment not found on this paper.');
       }
-      // Keep threads two levels deep like YouTube by attaching replies to the root comment.
-      parentCommentId = parentRow.parent_comment_id
-        ? Number(parentRow.parent_comment_id)
-        : Number(parentRow.id);
+      parentCommentId = Number(parentRow.id);
     }
 
     const isAnonymous = req.body.is_anonymous === true;
@@ -809,7 +799,7 @@ async function deletePaperComment(req, res, next) {
     }
 
     const userId = Number(req.session.user.id);
-    const isAdmin = Number(req.session.user.is_admin) === 1;
+    const isAdmin = req.session.user.role === 'admin' || Number(req.session.user.is_admin) === 1;
     const canDelete =
       userId === Number(record.comment_author_id) ||
       userId === Number(record.paper_author_id) ||
@@ -819,10 +809,19 @@ async function deletePaperComment(req, res, next) {
       return res.status(403).type('text').send('You do not have permission to delete this comment.');
     }
 
-    // Delete both the target comment and any nested replies explicitly.
+    // Delete the target comment and all multi-level nested replies.
     await db.execute({
-      sql: 'DELETE FROM comments WHERE paper_id = ? AND (id = ? OR parent_comment_id = ?)',
-      args: [paperId, commentId, commentId]
+      sql: `
+        WITH RECURSIVE descendants(id) AS (
+          SELECT id FROM comments WHERE id = ? AND paper_id = ?
+          UNION ALL
+          SELECT c.id FROM comments c
+          JOIN descendants d ON c.parent_comment_id = d.id
+          WHERE c.paper_id = ?
+        )
+        DELETE FROM comments WHERE id IN (SELECT id FROM descendants)
+      `,
+      args: [commentId, paperId, paperId]
     });
 
     return res.redirect(303, `/papers/${paperId}#paper-discussion`);
