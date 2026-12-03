@@ -117,6 +117,21 @@
           <% } %>
         </div>
 
+        <% if (mode === 'register') { %>
+          <div class="field">
+            <label class="label" for="auth-confirm-password">Confirm password</label>
+            <div class="control">
+              <input class="input"
+                     id="auth-confirm-password"
+                     name="confirm_password"
+                     type="password"
+                     minlength="8"
+                     autocomplete="new-password"
+                     required>
+            </div>
+          </div>
+        <% } %>
+
         <div class="field mt-4">
           <button class="button is-primary is-fullwidth" type="submit">
             <%= mode === 'register' ? 'Create account' : 'Sign in' %>
