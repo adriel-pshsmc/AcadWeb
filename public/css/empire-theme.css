@@ -75,6 +75,10 @@ body,
   color: var(--ink);
 }
 
+.footer {
+  background-color: var(--surface);
+}
+
 .box,
 .card,
 .modal-card,
